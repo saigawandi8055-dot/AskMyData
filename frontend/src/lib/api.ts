@@ -1,0 +1,134 @@
+import type {
+  DataQualitySummary,
+  DatasetSummary,
+  GlossaryEntry,
+  HealthInfo,
+  HistoryItem,
+  MetricsSnapshot,
+  QueryResponse,
+  QuotaInfo,
+  Relationship,
+  UserProfile,
+  WrongFeedbackItem,
+} from "./types";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+  const resp = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!resp.ok) {
+    let msg = `Request failed (${resp.status})`;
+    try {
+      const data = await resp.json();
+      if (typeof data?.detail === "string") msg = data.detail;
+      else if (typeof data?.message === "string") msg = data.message;
+    } catch {
+      // ignore json parse error
+    }
+    throw new ApiError(msg, resp.status);
+  }
+  return (await resp.json()) as T;
+}
+
+export const api = {
+  baseUrl: API_BASE,
+  health: () => request<HealthInfo>("/health"),
+  metrics: () => request<MetricsSnapshot>("/metrics"),
+  quota: () => request<QuotaInfo>("/quota"),
+  wrongFeedback: (datasetId?: string) =>
+    request<WrongFeedbackItem[]>(
+      datasetId ? `/feedback/wrong?dataset_id=${encodeURIComponent(datasetId)}` : "/feedback/wrong"
+    ),
+
+  // Auth
+  me: () => request<UserProfile>("/auth/me"),
+  register: (email: string, password: string, name: string) =>
+    request<{ user: UserProfile; token: string; message: string }>("/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, password, name }),
+    }),
+  login: (email: string, password: string) =>
+    request<{ user: UserProfile; token: string; message: string }>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => request<{ message: string }>("/auth/logout", { method: "POST" }),
+
+  // Datasets
+  listDatasets: () => request<DatasetSummary[]>("/datasets"),
+  loadSample: () => request<DatasetSummary>("/datasets/sample", { method: "POST" }),
+  uploadDataset: (files: File[], name?: string) => {
+    const fd = new FormData();
+    files.forEach((f) => fd.append("files", f));
+    if (name) fd.append("name", name);
+    return request<DatasetSummary>("/datasets/upload", { method: "POST", body: fd });
+  },
+  getSchema: (id: string) => request<DatasetSummary>(`/datasets/${id}/schema`),
+  updateRelationships: (id: string, relationships: Relationship[]) =>
+    request<Relationship[]>(`/datasets/${id}/relationships`, {
+      method: "PUT",
+      body: JSON.stringify({ relationships }),
+    }),
+  getQuality: (id: string) => request<DataQualitySummary>(`/datasets/${id}/quality`),
+  deleteDataset: (id: string) =>
+    request<{ message: string }>(`/datasets/${id}`, { method: "DELETE" }),
+
+  // Query pipeline
+  ask: (id: string, question: string) =>
+    request<QueryResponse>(`/datasets/${id}/ask`, {
+      method: "POST",
+      body: JSON.stringify({ question }),
+    }),
+  clarify: (
+    id: string,
+    pendingId: string,
+    selections: { term: string; option_id?: string; label?: string; definition: string }[]
+  ) =>
+    request<QueryResponse>(`/datasets/${id}/clarify`, {
+      method: "POST",
+      body: JSON.stringify({ pending_id: pendingId, selections }),
+    }),
+  history: (id: string) => request<HistoryItem[]>(`/datasets/${id}/history`),
+  feedback: (id: string, historyId: string, verdict: "correct" | "wrong", note = "") =>
+    request<{ id: string; verified_saved: boolean }>(`/datasets/${id}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ history_id: historyId, verdict, note }),
+    }),
+
+  // Glossary
+  listGlossary: (id: string) => request<GlossaryEntry[]>(`/datasets/${id}/glossary`),
+  addGlossary: (id: string, term: string, definition: string) =>
+    request<GlossaryEntry>(`/datasets/${id}/glossary`, {
+      method: "POST",
+      body: JSON.stringify({ term, definition }),
+    }),
+  updateGlossary: (id: string, entryId: string, term: string, definition: string) =>
+    request<GlossaryEntry>(`/datasets/${id}/glossary/${entryId}`, {
+      method: "PUT",
+      body: JSON.stringify({ term, definition }),
+    }),
+  deleteGlossary: (id: string, entryId: string) =>
+    request<{ message: string }>(`/datasets/${id}/glossary/${entryId}`, {
+      method: "DELETE",
+    }),
+
+  exportUrl: (datasetId: string, historyId: string, fmt: "csv" | "html" | "pdf") =>
+    `${API_BASE}/datasets/${datasetId}/export/${historyId}?fmt=${fmt}`,
+};
