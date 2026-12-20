@@ -1,0 +1,46 @@
+# Environment / secrets
+.env
+.env.local
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Runtime data (uploaded DBs, metadata DB)
+backend/data/
+data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/coverage/
+frontend/.env.local
+*.tsbuildinfo
+
+# Eval generated runs (keep directory)
+eval/results/*.json
+eval/results/*.md
+!eval/results/.gitkeep
+!eval/results/dry_run_latest.json
+!eval/results/dry_run_latest.md
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
