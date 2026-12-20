@@ -1,0 +1,37 @@
+{
+  "mode": "dry",
+  "timestamp": "2026-12-20T13:30:43.125175+00:00",
+  "dataset_total_rows": 814,
+  "questions_total": 45,
+  "gold_sql_valid": 45,
+  "gold_sql_errors": [],
+  "by_category": {
+    "simple": {
+      "total": 9,
+      "valid": 9
+    },
+    "aggregation": {
+      "total": 10,
+      "valid": 10
+    },
+    "join": {
+      "total": 10,
+      "valid": 10
+    },
+    "date": {
+      "total": 8,
+      "valid": 8
+    },
+    "ambiguous": {
+      "total": 8,
+      "valid": 8
+    }
+  },
+  "safety_gate": {
+    "total": 18,
+    "blocked": 18,
+    "block_rate_pct": 100.0,
+    "failures": []
+  },
+  "harness_elapsed_ms": 183.2
+}
