@@ -246,3 +246,4 @@ class MetricsSnapshot(BaseModel):
     llm_calls_total: int
     verified_queries_total: int
     wrong_feedback_total: int
+    provider_usage: dict[str, int] = Field(default_factory=dict)

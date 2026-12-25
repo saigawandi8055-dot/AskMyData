@@ -146,6 +146,12 @@ class QueryPipeline:
         )
         return history_id
 
+    def _provider_label(self) -> str:
+        last = getattr(self.llm, "last_used_label", "")
+        if isinstance(last, str) and last:
+            return last
+        return getattr(self.llm, "label", self.llm.provider_name)
+
     def _attach_quota(self, session_id: str, resp: QueryResponse) -> QueryResponse:
         q = self.quota.get_quota(session_id)
         resp.remaining_quota = q.remaining
@@ -279,6 +285,7 @@ class QueryPipeline:
                         "clarification",
                         latency_ms=(time.perf_counter() - start_total) * 1000.0,
                         llm_calls=llm_calls,
+                        provider_label=self._provider_label(),
                     )
                     return self._attach_quota(session_id, resp)
 
@@ -418,6 +425,7 @@ class QueryPipeline:
                         "answer",
                         latency_ms=(time.perf_counter() - start_total) * 1000.0,
                         llm_calls=llm_calls,
+                        provider_label=self._provider_label(),
                     )
                     return self._attach_quota(session_id, resp)
                 except QueryExecutionError as exc:

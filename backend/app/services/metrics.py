@@ -10,13 +10,19 @@ class MetricsService:
     def __init__(self, db: AppDatabase) -> None:
         self.db = db
 
-    def record(self, event_type: str, latency_ms: float | None = None, llm_calls: int = 0) -> None:
+    def record(
+        self,
+        event_type: str,
+        latency_ms: float | None = None,
+        llm_calls: int = 0,
+        provider_label: str | None = None,
+    ) -> None:
         self.db.execute(
             """
-            INSERT INTO metrics_events (event_type, latency_ms, llm_calls, created_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO metrics_events (event_type, latency_ms, llm_calls, provider_label, created_at)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (event_type, latency_ms, llm_calls, utcnow_iso()),
+            (event_type, latency_ms, llm_calls, provider_label, utcnow_iso()),
         )
 
     def snapshot(self) -> MetricsSnapshot:
@@ -33,6 +39,16 @@ class MetricsService:
             FROM metrics_events
             """
         )
+        provider_rows = self.db.fetch_all(
+            """
+            SELECT provider_label, COALESCE(SUM(llm_calls), COUNT(*)) AS cnt
+            FROM metrics_events
+            WHERE provider_label IS NOT NULL AND provider_label != ''
+            GROUP BY provider_label
+            """
+        )
+        provider_usage = {r["provider_label"]: int(r["cnt"]) for r in provider_rows}
+
         verified_row = self.db.fetch_one("SELECT COUNT(*) AS cnt FROM verified_queries")
         wrong_row = self.db.fetch_one(
             "SELECT COUNT(*) AS cnt FROM feedback_entries WHERE verdict = 'wrong'"
@@ -59,4 +75,5 @@ class MetricsService:
             llm_calls_total=int(agg["total_llm"] if agg else 0),
             verified_queries_total=int(verified_row["cnt"] if verified_row else 0),
             wrong_feedback_total=int(wrong_row["cnt"] if wrong_row else 0),
+            provider_usage=provider_usage,
         )

@@ -18,6 +18,7 @@ from app.config import Settings, get_settings
 from app.db.app_db import AppDatabase
 from app.llm.base import LLMProvider
 from app.llm.factory import create_llm_provider
+from app.llm.router import RoutedLLMProvider
 from app.logging_config import configure_logging, get_logger, request_id_var
 from app.services.auth import AuthService
 from app.services.cache import QueryCacheService
@@ -90,7 +91,14 @@ def create_app(
                     cleanup_expired_datasets(container.db)
 
         task = asyncio.create_task(_periodic_cleanup())
-        logger.info("AskMyData backend started", extra={"extra_fields": {"provider": cfg.llm_provider}})
+        if isinstance(container.llm, RoutedLLMProvider):
+            configured, warnings = container.llm.startup_check()
+            logger.info(
+                "AskMyData backend started",
+                extra={"extra_fields": {"configured_providers": configured, "provider_warnings": warnings}},
+            )
+        else:
+            logger.info("AskMyData backend started", extra={"extra_fields": {"provider": cfg.llm_provider}})
         try:
             yield
         finally:

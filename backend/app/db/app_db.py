@@ -23,7 +23,48 @@ CREATE TABLE IF NOT EXISTS users (
     name TEXT NOT NULL DEFAULT '',
     password_hash TEXT,
     auth_provider TEXT NOT NULL DEFAULT 'local',
+    email_verified INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS study_documents (
+    id TEXT PRIMARY KEY,
+    owner_session_id TEXT NOT NULL,
+    user_id TEXT,
+    filename TEXT NOT NULL,
+    file_type TEXT NOT NULL,
+    page_count INTEGER NOT NULL DEFAULT 0,
+    pages_json TEXT NOT NULL,
+    analysis_study_json TEXT,
+    analysis_work_json TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_study_docs_owner ON study_documents(owner_session_id);
+CREATE INDEX IF NOT EXISTS idx_study_docs_user ON study_documents(user_id);
+
+CREATE TABLE IF NOT EXISTS study_glossary_entries (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL,
+    term TEXT NOT NULL,
+    term_normalized TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    source_pages_json TEXT NOT NULL DEFAULT '[]',
+    source TEXT NOT NULL DEFAULT 'ai_extracted',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(document_id, term_normalized),
+    FOREIGN KEY(document_id) REFERENCES study_documents(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS datasets (
@@ -144,6 +185,7 @@ CREATE TABLE IF NOT EXISTS metrics_events (
     event_type TEXT NOT NULL,
     latency_ms REAL,
     llm_calls INTEGER NOT NULL DEFAULT 0,
+    provider_label TEXT,
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_metrics_type ON metrics_events(event_type);
@@ -169,9 +211,18 @@ class AppDatabase:
             conn = self._connect()
             try:
                 conn.executescript(SCHEMA_SQL)
+                # Safe additive migrations for pre-existing SQLite metadata DBs
+                self._ensure_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
+                self._ensure_column(conn, "metrics_events", "provider_label", "TEXT")
                 conn.commit()
             finally:
                 conn.close()
+
+    @staticmethod
+    def _ensure_column(conn: sqlite3.Connection, table: str, column: str, col_def: str) -> None:
+        existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:

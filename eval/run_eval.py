@@ -22,13 +22,13 @@ BACKEND_ROOT = REPO_ROOT / "backend"
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from app.config import Settings  # noqa: E402
-from app.db.session_db import execute_readonly_query  # noqa: E402
-from app.main import build_container  # noqa: E402
-from app.services.ingest import build_sample_retail_tables, build_sqlite_and_profile  # noqa: E402
-from app.services.relationships import detect_relationships  # noqa: E402
-from app.services.schema_context import build_schema_map  # noqa: E402
-from app.services.sql_safety import (  # noqa: E402
+from app.config import Settings
+from app.db.session_db import QueryExecutionError, execute_readonly_query
+from app.main import build_container
+from app.services.ingest import build_sample_retail_tables, build_sqlite_and_profile
+from app.services.relationships import detect_relationships
+from app.services.schema_context import build_schema_map
+from app.services.sql_safety import (
     detect_prompt_injection_attempt,
     validate_identifiers_against_schema,
 )
@@ -112,7 +112,7 @@ def run_dry(questions: list[dict[str, Any]], adversarial: list[dict[str, str]]) 
             try:
                 execute_readonly_query(db_path, safety.normalized_sql)
                 by_cat[cat]["valid"] += 1
-            except Exception as exc:
+            except (QueryExecutionError, ValueError, RuntimeError) as exc:
                 gold_errors.append({"id": q["id"], "error": str(exc)})
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
