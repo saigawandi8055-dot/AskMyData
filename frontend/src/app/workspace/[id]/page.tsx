@@ -53,6 +53,7 @@ export default function WorkspacePage() {
   const [question, setQuestion] = useState("");
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [busy, setBusy] = useState(false);
+  const [queueWaitSeconds, setQueueWaitSeconds] = useState<number>(0);
   const [loadError, setLoadError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
@@ -93,6 +94,17 @@ export default function WorkspacePage() {
     setQuestion("");
     setMobileTab("chat");
     setBusy(true);
+    setQueueWaitSeconds(0);
+    const statusTimer = setTimeout(() => {
+      api
+        .providersStatus()
+        .then((st) => {
+          if (st.estimated_queue_wait_seconds > 0) {
+            setQueueWaitSeconds(st.estimated_queue_wait_seconds);
+          }
+        })
+        .catch(() => {});
+    }, 1200);
     try {
       const resp = await api.ask(datasetId, clean);
       setTurns((prev) => [
@@ -146,6 +158,8 @@ export default function WorkspacePage() {
         },
       ]);
     } finally {
+      clearTimeout(statusTimer);
+      setQueueWaitSeconds(0);
       setBusy(false);
     }
   };
@@ -201,6 +215,8 @@ export default function WorkspacePage() {
         },
       ]);
     } finally {
+      clearTimeout(statusTimer);
+      setQueueWaitSeconds(0);
       setBusy(false);
     }
   };
@@ -470,6 +486,11 @@ export default function WorkspacePage() {
 
             {busy && (
               <div className="rounded-[20px] border border-borderSoft bg-surface p-5 space-y-3 shadow-sm">
+                {queueWaitSeconds > 0 && (
+                  <p className="text-xs font-semibold text-indigoBrand">
+                    Waiting for the AI, about {queueWaitSeconds} seconds...
+                  </p>
+                )}
                 <div className="h-4 w-2/3 rounded-full skeleton-shimmer" />
                 <div className="h-28 w-full rounded-2xl skeleton-shimmer" />
               </div>
