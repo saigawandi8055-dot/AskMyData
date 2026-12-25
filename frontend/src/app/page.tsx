@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -263,7 +264,7 @@ export default function HomePage() {
               </div>
             </div>
 
-            {/* Study Corner card (honest Coming soon badge) */}
+            {/* Study Corner card */}
             <div
               id="study-corner"
               className="rounded-[24px] border border-borderSoft bg-gradient-to-br from-surface to-blush p-7 shadow-soft flex flex-col justify-between"
@@ -273,8 +274,8 @@ export default function HomePage() {
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-royalPurple/15 text-royalPurple">
                     <BookOpen className="h-6 w-6" />
                   </div>
-                  <span className="rounded-full border border-goldAccent/60 bg-goldAccent/20 px-3 py-1 text-xs font-semibold text-ink">
-                    Coming soon
+                  <span className="rounded-full bg-success/15 px-3 py-1 text-xs font-semibold text-success">
+                    Available now
                   </span>
                 </div>
                 <h3 className="mt-5 text-2xl font-bold text-ink">Study Corner</h3>
@@ -284,10 +285,13 @@ export default function HomePage() {
                 </p>
               </div>
               <div className="mt-6">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-surfaceMuted px-4 py-2 text-xs font-semibold text-textMuted">
-                  <Clock className="h-3.5 w-3.5" />
-                  Document extraction is currently in development
-                </span>
+                <Link
+                  href="/study"
+                  className="inline-flex items-center gap-2 rounded-full border border-royalPurple/30 bg-surfaceMuted px-5 py-2.5 text-sm font-semibold text-royalPurple hover:bg-royalPurple hover:text-white transition"
+                >
+                  Open Study Corner
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
               </div>
             </div>
           </div>

@@ -2,8 +2,7 @@
 
 | Phase | Status | Summary | Tested | Next Step |
 |---|---|---|---|---|
-| Audit (`docs/AUDIT.md`) | DONE | Full audit of backend, frontend, eval, ops, docs vs spec | Baseline checks run | Completed |
-| Phase 1: Data Assistant & LLM Fallback | DONE | `GEMINI_FALLBACK_MODEL`, OpenRouter `:free` guard, `RoutedLLMProvider`, startup check, safe SQLite migrations, provider usage metrics, `eval/run_eval.py` lint fix | `pytest` (53 passed), `ruff` (clean) | Committed (`36722d7`) |
-| Phase 2: Auth & Account Page | DONE | Backend auth rate limit, data summary, delete-my-data, delete-account + `/account` & upgraded `/auth` pages | `test_auth_and_isolation.py` (4 passed) | Backend committed (`d43829e`); frontend committing next |
-| Phase 3: Royal Design Overhaul & Polish | DONE | Royal palette tokens, dark mode, Plus Jakarta Sans, 8-section home page with animated preview & honest Study Corner "Coming soon" badge, 3-panel workspace collapsing to mobile tabs, formatted tables with Copy & Download CSV, info tooltips, polished README | `typecheck`, `lint`, `vitest`, `next build` | Commit frontend + README |
-| Phase 4: Study Corner | NOT DONE | DB tables exist in `app_db.py`; needs `pypdf`/`python-pptx`/`python-docx`, extraction service, routes, UI, citation checks, tests | Not started | Optional future phase |
+| Phase 1: Gemini-Only Chain & Status | DONE | Removed OpenRouter, added `GEMINI_FALLBACK_MODEL_2`, per-model quota/cooldown tracking, startup ping checks, `GET /api/v1/providers/status`, production secret validation | `test_llm_router.py` (6 passed) | Committed (`ddd3266`) |
+| Phase 2: No-AI Fallback & Resilience | DONE | Template-based `Answered without AI`, answer cache, circuit breaker + recovery, brief RPM queue + UI wait banner, compact schema, successful-calls-only cap, specific error messages | `test_no_ai_and_resilience.py` (3 passed), `test_pipeline.py` | Committed (`1df52eb`, `b09bdf5`) |
+| Phase 3: PDF Support (Data Assistant) | DONE | `pdfplumber` table extraction, preview/confirm UI, cross-page merge, scanned/no-table/password-protected detection | `test_pdf_tables.py` (3 passed) | Committed (`a228876`) |
+| Study Corner (`/study`) | DONE | PDF/PPTX/DOCX/TXT/MD extraction, scanned/encrypted/truncation handling, Study & Work modes, on-demand generation + caching, map-reduce batching, deterministic citation verification, source passage drawer, per-doc glossary, Markdown export & print CSS | `test_study_corner.py` (5 passed), `next build`, `vitest` | Committing now |

@@ -218,6 +218,73 @@ export interface PdfPreviewResponse {
   tables: PdfDetectedTable[];
 }
 
+export interface StudyChunk {
+  ref: string;
+  page_number: number;
+  title: string;
+  text: string;
+}
+
+export interface StudyDocumentSummary {
+  id: string;
+  filename: string;
+  file_type: string;
+  page_count: number;
+  truncated: boolean;
+  truncation_note: string | null;
+  chunks: StudyChunk[];
+  cached_study_tabs: string[];
+  cached_work_tabs: string[];
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface StudySourceCitation {
+  ref: string;
+  snippet: string;
+  verified?: boolean;
+}
+
+export interface StudyTabResult {
+  mode: "study" | "work";
+  tab: string;
+  focus_on: string;
+  data: {
+    overview?: string;
+    sections?: { title: string; summary: string; sources: StudySourceCitation[] }[];
+    items?: {
+      point?: string;
+      term?: string;
+      definition?: string;
+      marks?: string;
+      question?: string;
+      model_answer?: string;
+      action?: string;
+      owner?: string;
+      deadline?: string;
+      sources: StudySourceCitation[];
+    }[];
+  };
+  verified_citations: number;
+  flagged_citations: number;
+  llm_calls: number;
+  cached?: boolean;
+  progress_log: string[];
+  remaining_quota?: number;
+  daily_quota_cap?: number;
+}
+
+export interface StudyGlossaryEntry {
+  id: string;
+  document_id: string;
+  term: string;
+  definition: string;
+  source_pages: string[];
+  source: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface UserProfile {
   id: string;
   email: string;

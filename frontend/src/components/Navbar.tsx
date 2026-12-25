@@ -96,12 +96,12 @@ export function Navbar({ datasetId, datasetName, quota, isHome = false }: Navbar
             >
               Data Assistant
             </a>
-            <a
-              href="#study-corner"
+            <Link
+              href="/study"
               className="hidden md:inline-block text-sm font-medium text-slateBlue hover:text-ink transition"
             >
               Study Corner
-            </a>
+            </Link>
             <ThemeToggle />
             <Link
               href="/auth"
@@ -125,6 +125,7 @@ export function Navbar({ datasetId, datasetName, quota, isHome = false }: Navbar
                 {navLink(`/history/${datasetId}`, "History", <Clock className="h-4 w-4" />)}
               </>
             )}
+            {navLink("/study", "Study", <BookOpen className="h-4 w-4" />)}
             {navLink("/stats", "Stats", <BarChart3 className="h-4 w-4" />)}
             {quota && (
               <span

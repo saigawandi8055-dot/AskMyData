@@ -34,9 +34,15 @@ def cleanup_expired_datasets(db: AppDatabase, now_iso: str | None = None) -> int
     )
     for row in expired:
         delete_dataset_files_and_record(db, row["id"], row["db_path"])
-    if expired:
+    expired_docs = db.fetch_all(
+        "SELECT id FROM study_documents WHERE expires_at IS NOT NULL AND expires_at <= ?",
+        (cutoff,),
+    )
+    for doc in expired_docs:
+        db.execute("DELETE FROM study_documents WHERE id = ?", (doc["id"],))
+    if expired or expired_docs:
         logger.info(
-            "Cleaned up expired datasets",
-            extra={"extra_fields": {"deleted_count": len(expired)}},
+            "Cleaned up expired temporary data",
+            extra={"extra_fields": {"deleted_datasets": len(expired), "deleted_study_docs": len(expired_docs)}},
         )
-    return len(expired)
+    return len(expired) + len(expired_docs)

@@ -12,6 +12,9 @@ import type {
   QueryResponse,
   QuotaInfo,
   Relationship,
+  StudyDocumentSummary,
+  StudyGlossaryEntry,
+  StudyTabResult,
   UserProfile,
   WrongFeedbackItem,
 } from "./types";
@@ -153,4 +156,38 @@ export const api = {
 
   exportUrl: (datasetId: string, historyId: string, fmt: "csv" | "html" | "pdf") =>
     `${API_BASE}/datasets/${datasetId}/export/${historyId}?fmt=${fmt}`,
+
+  // Study Corner
+  listStudyDocs: () => request<StudyDocumentSummary[]>("/study"),
+  uploadStudyDoc: (file: File | null, pastedText?: string, title?: string) => {
+    const fd = new FormData();
+    if (file) fd.append("file", file);
+    if (pastedText) fd.append("pasted_text", pastedText);
+    if (title) fd.append("title", title);
+    return request<StudyDocumentSummary>("/study/upload", { method: "POST", body: fd });
+  },
+  getStudyDoc: (docId: string) => request<StudyDocumentSummary>(`/study/${docId}`),
+  generateStudyTab: (
+    docId: string,
+    mode: "study" | "work",
+    tab: string,
+    focusOn = "",
+    regenerate = false
+  ) =>
+    request<StudyTabResult>(`/study/${docId}/generate`, {
+      method: "POST",
+      body: JSON.stringify({ mode, tab, focus_on: focusOn, regenerate }),
+    }),
+  listStudyGlossary: (docId: string) => request<StudyGlossaryEntry[]>(`/study/${docId}/glossary`),
+  upsertStudyGlossary: (docId: string, term: string, definition: string, sourcePages: string[] = []) =>
+    request<StudyGlossaryEntry>(`/study/${docId}/glossary`, {
+      method: "POST",
+      body: JSON.stringify({ term, definition, source_pages: sourcePages }),
+    }),
+  deleteStudyGlossary: (docId: string, entryId: string) =>
+    request<{ message: string }>(`/study/${docId}/glossary/${entryId}`, { method: "DELETE" }),
+  deleteStudyDoc: (docId: string) =>
+    request<{ message: string }>(`/study/${docId}`, { method: "DELETE" }),
+  studyExportUrl: (docId: string, mode: "study" | "work") =>
+    `${API_BASE}/study/${docId}/export?mode=${mode}`,
 };

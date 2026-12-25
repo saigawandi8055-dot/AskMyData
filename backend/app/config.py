@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     max_upload_rows: int = 100_000
     max_upload_files: int = 10
     study_max_upload_size_mb: int = 15
+    study_max_pages: int = 80
+    study_max_chars: int = 120_000
     dataset_ttl_hours: int = 24
     cleanup_interval_minutes: int = 15
 

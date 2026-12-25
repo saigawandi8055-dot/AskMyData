@@ -13,7 +13,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import deps, routes_auth, routes_datasets, routes_glossary, routes_query, routes_system
+from app.api import (
+    deps,
+    routes_auth,
+    routes_datasets,
+    routes_glossary,
+    routes_query,
+    routes_study,
+    routes_system,
+)
 from app.config import Settings, get_settings
 from app.db.app_db import AppDatabase
 from app.llm.base import LLMProvider
@@ -176,6 +184,7 @@ def create_app(
     app.include_router(routes_datasets.router, prefix=prefix)
     app.include_router(routes_glossary.router, prefix=prefix)
     app.include_router(routes_query.router, prefix=prefix)
+    app.include_router(routes_study.router, prefix=prefix)
 
     @app.get("/")
     def root() -> dict[str, str]:
