@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { BookOpen, Pencil, Plus, Trash2 } from "lucide-react";
+import { InfoTooltip } from "@/components/InfoTooltip";
 import { Navbar } from "@/components/Navbar";
 import { api } from "@/lib/api";
 import type { DatasetSummary, GlossaryEntry } from "@/lib/types";
@@ -59,9 +60,13 @@ export default function GlossaryPage() {
       <Navbar datasetId={datasetId} datasetName={dataset?.name} />
       <main className="mx-auto w-full max-w-4xl px-4 py-8 space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-navy flex items-center gap-2">
-            <BookOpen className="h-6 w-6 text-tealAccent" />
+          <h1 className="text-2xl font-bold text-ink flex items-center gap-2">
+            <BookOpen className="h-6 w-6 text-indigoBrand" />
             Business Glossary
+            <InfoTooltip
+              label="What is the business glossary?"
+              text="A list of saved definitions for vague words like 'best customer' or 'high value order'. AskMyData reuses them automatically."
+            />
           </h1>
           <p className="mt-1 text-sm text-slateBlue">
             Definitions learned from your clarifications (or added manually) are automatically

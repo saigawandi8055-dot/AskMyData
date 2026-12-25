@@ -29,10 +29,16 @@ export default function HistoryPage() {
     <div className="min-h-screen flex flex-col bg-offWhite">
       <Navbar datasetId={datasetId} datasetName={dataset?.name} />
       <main className="mx-auto w-full max-w-5xl px-4 py-8 space-y-6">
-        <h1 className="text-2xl font-bold text-navy flex items-center gap-2">
-          <Clock className="h-6 w-6 text-tealAccent" />
-          Query History &amp; Review Queue
-        </h1>
+        <div>
+          <h1 className="text-2xl font-bold text-ink flex items-center gap-2">
+            <Clock className="h-6 w-6 text-indigoBrand" />
+            Query History &amp; Review Queue
+          </h1>
+          <p className="mt-1 text-sm text-slateBlue">
+            Review every question asked on this dataset, download past answers, and inspect items
+            flagged for improvement.
+          </p>
+        </div>
 
         {wrongItems.length > 0 && (
           <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2">

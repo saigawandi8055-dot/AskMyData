@@ -42,7 +42,10 @@ describe("ResultCard", () => {
     expect(screen.getByText("Total revenue grouped by city.")).toBeInTheDocument();
     expect(screen.getByText("High confidence")).toBeInTheDocument();
     expect(screen.getByText("New York")).toBeInTheDocument();
-    expect(screen.getByText("Glossary: best customer")).toBeInTheDocument();
+    expect(screen.getByText("1,200")).toBeInTheDocument();
+    expect(screen.getByText("best customer")).toBeInTheDocument();
+    expect(screen.getByText("Copy")).toBeInTheDocument();
+    expect(screen.getByText("Download CSV")).toBeInTheDocument();
 
     // SQL collapsed initially
     expect(screen.queryByText(/SELECT city/)).not.toBeInTheDocument();

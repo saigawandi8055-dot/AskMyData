@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpen, Clock, Database, User } from "lucide-react";
+import { BarChart3, BookOpen, Clock, Database, Sparkles, User } from "lucide-react";
+import { ThemeToggle } from "./ThemeToggle";
 
 interface NavbarProps {
   datasetId?: string;
   datasetName?: string;
   quota?: { remaining: number; cap: number } | null;
+  isHome?: boolean;
 }
 
-export function Navbar({ datasetId, datasetName, quota }: NavbarProps) {
+export function Navbar({ datasetId, datasetName, quota, isHome = false }: NavbarProps) {
   const pathname = usePathname();
 
   const navLink = (href: string, label: string, icon: React.ReactNode) => {
@@ -18,10 +20,10 @@ export function Navbar({ datasetId, datasetName, quota }: NavbarProps) {
     return (
       <Link
         href={href}
-        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition ${
           active
-            ? "bg-navy text-white"
-            : "text-slateBlue hover:bg-softGrey hover:text-navy"
+            ? "bg-royal-gradient text-white shadow-sm"
+            : "text-slateBlue hover:bg-surfaceMuted hover:text-ink"
         }`}
       >
         {icon}
@@ -31,44 +33,81 @@ export function Navbar({ datasetId, datasetName, quota }: NavbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-softGrey bg-white/95 backdrop-blur">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <header className="glass-header sticky top-0 z-40 border-b border-borderSoft">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         <div className="flex items-center gap-3 min-w-0">
-          <Link href="/" className="flex items-center gap-2 shrink-0">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-navy text-white font-bold text-sm">
-              A
+          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-royal-gradient text-white shadow-sm">
+              <Sparkles className="h-4.5 w-4.5 text-goldAccent" />
             </div>
-            <span className="font-semibold tracking-tight text-navy">AskMyData</span>
+            <span className="text-base font-bold tracking-tight text-ink">AskMyData</span>
           </Link>
           {datasetName && (
             <>
-              <span className="text-softGrey hidden sm:inline">/</span>
-              <span className="truncate text-sm text-mutedBlue hidden sm:inline max-w-[180px]">
+              <span className="text-borderSoft hidden sm:inline">/</span>
+              <span className="truncate text-sm text-textMuted hidden sm:inline max-w-[180px]">
                 {datasetName}
               </span>
             </>
           )}
         </div>
 
-        <nav className="flex items-center gap-1">
-          {datasetId && (
-            <>
-              {navLink(`/workspace/${datasetId}`, "Workspace", <Database className="h-4 w-4" />)}
-              {navLink(`/glossary/${datasetId}`, "Glossary", <BookOpen className="h-4 w-4" />)}
-              {navLink(`/history/${datasetId}`, "History", <Clock className="h-4 w-4" />)}
-            </>
-          )}
-          {navLink("/stats", "Stats", <BarChart3 className="h-4 w-4" />)}
-          {quota && (
-            <span
-              title="Remaining daily AI calls for this session"
-              className="hidden md:inline-flex items-center rounded-full bg-softGrey px-2.5 py-1 text-xs font-medium text-slateBlue ml-1"
+        {isHome ? (
+          <nav className="flex items-center gap-2 sm:gap-4" aria-label="Main navigation">
+            <a
+              href="#how-it-works"
+              className="hidden md:inline-block text-sm font-medium text-slateBlue hover:text-ink transition"
             >
-              {quota.remaining}/{quota.cap} calls
-            </span>
-          )}
-          {navLink("/auth", "Account", <User className="h-4 w-4" />)}
-        </nav>
+              How it works
+            </a>
+            <a
+              href="#two-tools"
+              className="hidden md:inline-block text-sm font-medium text-slateBlue hover:text-ink transition"
+            >
+              Data Assistant
+            </a>
+            <a
+              href="#study-corner"
+              className="hidden md:inline-block text-sm font-medium text-slateBlue hover:text-ink transition"
+            >
+              Study Corner
+            </a>
+            <ThemeToggle />
+            <Link
+              href="/auth"
+              className="rounded-full px-3.5 py-2 text-sm font-medium text-ink hover:bg-surfaceMuted transition"
+            >
+              Log in
+            </Link>
+            <a
+              href="#get-started"
+              className="rounded-full bg-royal-gradient px-4 py-2 text-sm font-semibold text-white shadow-sm hover:opacity-95 transition whitespace-nowrap"
+            >
+              Get started free
+            </a>
+          </nav>
+        ) : (
+          <nav className="flex items-center gap-1.5" aria-label="Workspace navigation">
+            {datasetId && (
+              <>
+                {navLink(`/workspace/${datasetId}`, "Workspace", <Database className="h-4 w-4" />)}
+                {navLink(`/glossary/${datasetId}`, "Glossary", <BookOpen className="h-4 w-4" />)}
+                {navLink(`/history/${datasetId}`, "History", <Clock className="h-4 w-4" />)}
+              </>
+            )}
+            {navLink("/stats", "Stats", <BarChart3 className="h-4 w-4" />)}
+            {quota && (
+              <span
+                title="Remaining daily AI calls for this session"
+                className="hidden lg:inline-flex items-center rounded-full border border-borderSoft bg-surface px-2.5 py-1 text-xs font-medium text-slateBlue ml-1 tabular-nums"
+              >
+                {quota.remaining}/{quota.cap} calls
+              </span>
+            )}
+            <ThemeToggle />
+            {navLink("/account", "Account", <User className="h-4 w-4" />)}
+          </nav>
+        )}
       </div>
     </header>
   );

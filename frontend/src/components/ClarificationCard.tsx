@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { BookmarkCheck, HelpCircle } from "lucide-react";
+import { BookmarkCheck, Check, HelpCircle } from "lucide-react";
 import type { AmbiguousTerm } from "@/lib/types";
+import { InfoTooltip } from "./InfoTooltip";
 
 export interface SelectedClarification {
   term: string;
@@ -37,36 +38,41 @@ export function ClarificationCard({
       [term]: { term, option_id: optionId, label, definition },
     };
     setPicked(next);
-    // Auto-submit immediately when there's only 1 term for effortless UX
     if (terms.length === 1) {
       onSubmit([next[term]]);
     }
   };
 
   return (
-    <div className="rounded-xl border border-tealAccent/30 bg-white p-5 shadow-sm">
+    <div className="rounded-[20px] border border-indigoBrand/30 bg-surface p-5 sm:p-6 shadow-soft">
       <div className="flex items-start gap-3">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-tealAccent/10 text-tealAccent">
-          <HelpCircle className="h-4 w-4" />
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-royal-gradient text-white shadow-sm">
+          <HelpCircle className="h-5 w-5" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-tealAccent">
-            Quick clarification
-          </p>
-          <p className="mt-0.5 text-sm text-navy font-medium">
-            Before I run SQL for &ldquo;{question}&rdquo;, let&rsquo;s lock down what you mean:
+          <div className="flex items-center gap-1.5">
+            <p className="text-xs font-bold uppercase tracking-wide text-indigoBrand">
+              Quick clarification
+            </p>
+            <InfoTooltip
+              label="Why am I seeing this?"
+              text="Instead of guessing a vague business term, AskMyData asks you once and saves your choice to your glossary."
+            />
+          </div>
+          <p className="mt-1 text-sm sm:text-base text-ink font-semibold max-w-[65ch]">
+            Before I run SQL for &ldquo;{question}&rdquo;, which meaning should I use?
           </p>
 
           <div className="mt-4 space-y-4">
             {terms.map((t) => (
               <div key={t.term}>
-                <div className="mb-2">
-                  <span className="inline-block rounded bg-softGrey px-2 py-0.5 text-xs font-semibold text-navy">
+                <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                  <span className="inline-block rounded-full bg-goldAccent/20 px-3 py-0.5 text-xs font-bold text-ink">
                     {t.term}
                   </span>
-                  <span className="ml-2 text-xs text-mutedBlue">{t.reason}</span>
+                  <span className="text-xs text-textMuted">{t.reason}</span>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid gap-2.5 sm:grid-cols-2">
                   {t.options.map((opt) => {
                     const selected = picked[t.term]?.option_id === opt.id;
                     return (
@@ -75,14 +81,19 @@ export function ClarificationCard({
                         type="button"
                         disabled={loading || resolved}
                         onClick={() => handleOptionClick(t.term, opt.id, opt.label, opt.definition)}
-                        className={`rounded-lg border p-3 text-left transition ${
+                        className={`min-h-[60px] rounded-2xl border p-3.5 text-left transition ${
                           selected
-                            ? "border-tealAccent bg-tealAccent/10 ring-1 ring-tealAccent"
-                            : "border-softGrey bg-offWhite hover:border-tealAccent/60 hover:bg-white"
+                            ? "border-indigoBrand bg-indigoBrand/10 ring-2 ring-indigoBrand/30"
+                            : "border-borderSoft bg-surfaceMuted hover:border-indigoBrand/60 hover:bg-surface"
                         } disabled:opacity-60`}
                       >
-                        <div className="text-sm font-semibold text-navy">{opt.label}</div>
-                        <div className="mt-0.5 text-xs text-slateBlue">{opt.definition}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-ink">{opt.label}</span>
+                          {selected && <Check className="h-4 w-4 text-indigoBrand shrink-0" />}
+                        </div>
+                        <div className="mt-1 text-xs text-slateBlue leading-snug">
+                          {opt.definition}
+                        </div>
                       </button>
                     );
                   })}
@@ -96,15 +107,15 @@ export function ClarificationCard({
               type="button"
               disabled={!allPicked || loading}
               onClick={() => onSubmit(terms.map((t) => picked[t.term]))}
-              className="mt-4 rounded-lg bg-navy px-4 py-2 text-sm font-medium text-white hover:bg-slateBlue disabled:opacity-50"
+              className="mt-4 rounded-full bg-royal-gradient px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:opacity-95 disabled:opacity-50"
             >
               {loading ? "Running query..." : "Apply choices & run"}
             </button>
           )}
 
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-mutedBlue">
-            <BookmarkCheck className="h-3.5 w-3.5 text-tealAccent" />
-            <span>Saved to your glossary. AskMyData will remember this for future questions.</span>
+          <div className="mt-4 flex items-center gap-1.5 text-xs text-textMuted">
+            <BookmarkCheck className="h-4 w-4 text-success shrink-0" />
+            <span>Saved to your glossary so you won&rsquo;t be asked again on this dataset.</span>
           </div>
         </div>
       </div>

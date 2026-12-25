@@ -1,6 +1,8 @@
 import type {
+  AccountDataSummary,
   DataQualitySummary,
   DatasetSummary,
+  DeleteDataResponse,
   GlossaryEntry,
   HealthInfo,
   HistoryItem,
@@ -70,6 +72,9 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
   logout: () => request<{ message: string }>("/auth/logout", { method: "POST" }),
+  dataSummary: () => request<AccountDataSummary>("/auth/data-summary"),
+  deleteMyData: () => request<DeleteDataResponse>("/auth/data", { method: "DELETE" }),
+  deleteMyAccount: () => request<DeleteDataResponse>("/auth/me", { method: "DELETE" }),
 
   // Datasets
   listDatasets: () => request<DatasetSummary[]>("/datasets"),

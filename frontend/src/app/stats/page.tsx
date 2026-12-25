@@ -40,17 +40,23 @@ export default function StatsPage() {
     <div className="min-h-screen flex flex-col bg-offWhite">
       <Navbar quota={quota} />
       <main className="mx-auto w-full max-w-5xl px-4 py-8 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-2xl font-bold text-navy flex items-center gap-2">
-            <BarChart3 className="h-6 w-6 text-tealAccent" />
-            Observability &amp; Usage Stats
-          </h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-ink flex items-center gap-2">
+              <BarChart3 className="h-6 w-6 text-indigoBrand" />
+              Observability &amp; Usage Stats
+            </h1>
+            <p className="mt-1 text-sm text-slateBlue">
+              Live counts of questions answered, clarifications asked, safety blocks, cache hits,
+              and remaining daily AI calls.
+            </p>
+          </div>
           {health && (
             <span
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
                 health.llm_configured
-                  ? "bg-tealAccent/15 text-tealAccent"
-                  : "bg-amber-50 text-amber-800"
+                  ? "bg-success/15 text-success"
+                  : "bg-goldAccent/20 text-ink"
               }`}
             >
               Provider: {health.llm_provider} ({health.llm_configured ? "key set" : "key missing"})

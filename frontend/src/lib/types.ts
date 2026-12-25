@@ -162,6 +162,21 @@ export interface MetricsSnapshot {
   llm_calls_total: number;
   verified_queries_total: number;
   wrong_feedback_total: number;
+  provider_usage?: Record<string, number>;
+}
+
+export interface AccountDataSummary {
+  dataset_count: number;
+  glossary_count: number;
+  history_count: number;
+  study_document_count: number;
+}
+
+export interface DeleteDataResponse {
+  deleted_datasets: number;
+  deleted_study_documents: number;
+  account_deleted: boolean;
+  message: string;
 }
 
 export interface UserProfile {
