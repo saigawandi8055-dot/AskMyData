@@ -215,8 +215,6 @@ export default function WorkspacePage() {
         },
       ]);
     } finally {
-      clearTimeout(statusTimer);
-      setQueueWaitSeconds(0);
       setBusy(false);
     }
   };
