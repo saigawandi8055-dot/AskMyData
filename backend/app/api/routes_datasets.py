@@ -16,6 +16,9 @@ from app.db.app_db import utcnow_iso
 from app.models.schemas import (
     DataQualitySummary,
     DatasetSummary,
+    PdfConfirmRequest,
+    PdfDetectedTableSchema,
+    PdfPreviewResponse,
     Relationship,
     RelationshipUpdateRequest,
     TableProfile,
@@ -29,6 +32,11 @@ from app.services.ingest import (
     compute_data_quality_summary,
     generate_example_questions,
     sniff_and_read_file,
+)
+from app.services.pdf_tables import (
+    PdfExtractionError,
+    confirmed_pdf_tables_to_dataframes,
+    extract_pdf_tables_preview,
 )
 from app.services.relationships import detect_relationships
 
@@ -163,6 +171,62 @@ async def upload_dataset(
         else f"Multi-table ({len(all_tables)} tables)"
     )
     return _persist_dataset(container, session, dataset_name, "upload", False, all_tables)
+
+
+@router.post("/pdf/preview", response_model=PdfPreviewResponse)
+async def preview_pdf_tables(
+    file: UploadFile = File(...),
+    _session: SessionContext = Depends(get_session),
+    container: AppContainer = Depends(get_container),
+) -> PdfPreviewResponse:
+    content = await file.read()
+    try:
+        preview = extract_pdf_tables_preview(
+            filename=file.filename or "document.pdf",
+            content=content,
+            max_size_bytes=container.settings.max_upload_size_bytes,
+        )
+    except PdfExtractionError as exc:
+        raise HTTPException(status_code=400, detail={"message": str(exc), "code": exc.code}) from exc
+
+    return PdfPreviewResponse(
+        filename=preview.filename,
+        page_count=preview.page_count,
+        warning=preview.warning,
+        merge_notes=preview.merge_notes,
+        tables=[
+            PdfDetectedTableSchema(
+                id=t.id,
+                table_name=t.table_name,
+                page_number=t.page_number,
+                page_end=t.page_end,
+                merged=t.merged,
+                first_row_is_header=t.first_row_is_header,
+                columns=t.columns,
+                rows=t.rows,
+                row_count=t.row_count,
+            )
+            for t in preview.tables
+        ],
+    )
+
+
+@router.post("/pdf/confirm", response_model=DatasetSummary, status_code=status.HTTP_201_CREATED)
+def confirm_pdf_tables(
+    body: PdfConfirmRequest,
+    session: SessionContext = Depends(get_session),
+    container: AppContainer = Depends(get_container),
+) -> DatasetSummary:
+    try:
+        raw_tables = confirmed_pdf_tables_to_dataframes(
+            [t.model_dump() for t in body.tables],
+            max_rows=container.settings.max_upload_rows,
+        )
+    except PdfExtractionError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    dataset_name = (body.name or "").strip() or f"PDF Tables ({len(raw_tables)})"
+    return _persist_dataset(container, session, dataset_name, "upload", False, raw_tables)
 
 
 @router.post("/sample", response_model=DatasetSummary, status_code=status.HTTP_201_CREATED)

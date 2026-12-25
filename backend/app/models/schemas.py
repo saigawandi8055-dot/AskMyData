@@ -249,3 +249,35 @@ class MetricsSnapshot(BaseModel):
     verified_queries_total: int
     wrong_feedback_total: int
     provider_usage: dict[str, int] = Field(default_factory=dict)
+
+
+class PdfDetectedTableSchema(BaseModel):
+    id: str
+    table_name: str
+    page_number: int
+    page_end: int
+    merged: bool = False
+    first_row_is_header: bool = True
+    columns: list[str]
+    rows: list[list[str]]
+    row_count: int
+
+
+class PdfPreviewResponse(BaseModel):
+    filename: str
+    page_count: int
+    warning: str
+    merge_notes: list[str] = Field(default_factory=list)
+    tables: list[PdfDetectedTableSchema]
+
+
+class PdfConfirmedTable(BaseModel):
+    table_name: str = Field(min_length=1, max_length=64)
+    include: bool = True
+    first_row_is_header: bool = True
+    rows: list[list[str]]
+
+
+class PdfConfirmRequest(BaseModel):
+    name: str | None = None
+    tables: list[PdfConfirmedTable]

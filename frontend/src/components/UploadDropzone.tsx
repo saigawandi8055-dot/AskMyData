@@ -45,7 +45,7 @@ export function UploadDropzone({ onFilesSelected, disabled = false }: UploadDrop
         ref={inputRef}
         type="file"
         multiple
-        accept=".csv,.xlsx"
+        accept=".csv,.xlsx,.pdf"
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
       />
@@ -53,10 +53,10 @@ export function UploadDropzone({ onFilesSelected, disabled = false }: UploadDrop
         <UploadCloud className="h-6 w-6" />
       </div>
       <p className="mt-3 text-base font-semibold text-navy">
-        Drop CSV or Excel (.xlsx) files here
+        Drop CSV, Excel (.xlsx), or text-based PDF files here
       </p>
       <p className="mt-1 text-sm text-mutedBlue">
-        Supports multiple CSVs or multi-sheet workbooks · Up to 10 MB &amp; 100k rows
+        Supports multiple CSVs, multi-sheet workbooks, or PDF tables · Up to 10 MB
       </p>
       <div className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-softGrey px-3 py-1.5 text-xs font-medium text-slateBlue">
         <FileSpreadsheet className="h-3.5 w-3.5" />

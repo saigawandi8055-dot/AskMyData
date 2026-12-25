@@ -22,17 +22,38 @@ import {
 } from "lucide-react";
 import { HeroPreview } from "@/components/HeroPreview";
 import { Navbar } from "@/components/Navbar";
+import { PdfPreviewCard } from "@/components/PdfPreviewCard";
 import { UploadDropzone } from "@/components/UploadDropzone";
 import { api } from "@/lib/api";
+import type { PdfPreviewResponse } from "@/lib/types";
 
 export default function HomePage() {
   const router = useRouter();
   const uploadSectionRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState<"upload" | "sample" | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<PdfPreviewResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const handleUpload = async (files: File[]) => {
     setError(null);
+    setPdfPreview(null);
+    if (files.length === 1 && files[0].name.toLowerCase().endsWith(".pdf")) {
+      setLoading("upload");
+      try {
+        const preview = await api.previewPdf(files[0]);
+        setPdfPreview(preview);
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not read PDF tables. Try a text-based PDF, or upload CSV or Excel."
+        );
+      } finally {
+        setLoading(null);
+      }
+      return;
+    }
+
     setLoading("upload");
     try {
       const ds = await api.uploadDataset(files);
@@ -43,6 +64,27 @@ export default function HomePage() {
           ? err.message
           : "Upload failed. Check that your file is a valid CSV or XLSX under 10 MB."
       );
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  const handleConfirmPdf = async (
+    tables: {
+      table_name: string;
+      include: boolean;
+      first_row_is_header: boolean;
+      rows: string[][];
+    }[]
+  ) => {
+    if (!pdfPreview) return;
+    setError(null);
+    setLoading("upload");
+    try {
+      const ds = await api.confirmPdf(pdfPreview.filename.replace(/\.pdf$/i, ""), tables);
+      router.push(`/workspace/${ds.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load selected PDF tables.");
     } finally {
       setLoading(null);
     }
@@ -163,6 +205,14 @@ export default function HomePage() {
               </p>
             </div>
             <UploadDropzone onFilesSelected={handleUpload} disabled={loading !== null} />
+            {pdfPreview && (
+              <PdfPreviewCard
+                preview={pdfPreview}
+                busy={loading === "upload"}
+                onCancel={() => setPdfPreview(null)}
+                onConfirm={handleConfirmPdf}
+              />
+            )}
             {loading === "upload" && (
               <div className="mt-4 rounded-2xl border border-borderSoft bg-surfaceMuted p-4 text-center text-sm font-medium text-ink">
                 <div className="mx-auto mb-2 h-2.5 w-48 rounded-full skeleton-shimmer" />

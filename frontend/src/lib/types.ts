@@ -192,9 +192,30 @@ export interface ProvidersStatusResponse {
 }
 
 export interface DeleteDataResponse {
+  deleted_datasets: number;
   deleted_study_documents: number;
   account_deleted: boolean;
   message: string;
+}
+
+export interface PdfDetectedTable {
+  id: string;
+  table_name: string;
+  page_number: number;
+  page_end: number;
+  merged: boolean;
+  first_row_is_header: boolean;
+  columns: string[];
+  rows: string[][];
+  row_count: number;
+}
+
+export interface PdfPreviewResponse {
+  filename: string;
+  page_count: number;
+  warning: string;
+  merge_notes: string[];
+  tables: PdfDetectedTable[];
 }
 
 export interface UserProfile {

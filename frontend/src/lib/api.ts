@@ -7,6 +7,7 @@ import type {
   HealthInfo,
   HistoryItem,
   MetricsSnapshot,
+  PdfPreviewResponse,
   ProvidersStatusResponse,
   QueryResponse,
   QuotaInfo,
@@ -41,6 +42,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     try {
       const data = await resp.json();
       if (typeof data?.detail === "string") msg = data.detail;
+      else if (typeof data?.detail?.message === "string") msg = data.detail.message;
       else if (typeof data?.message === "string") msg = data.message;
     } catch {
       // ignore json parse error
@@ -87,6 +89,19 @@ export const api = {
     if (name) fd.append("name", name);
     return request<DatasetSummary>("/datasets/upload", { method: "POST", body: fd });
   },
+  previewPdf: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<PdfPreviewResponse>("/datasets/pdf/preview", { method: "POST", body: fd });
+  },
+  confirmPdf: (
+    name: string,
+    tables: { table_name: string; include: boolean; first_row_is_header: boolean; rows: string[][] }[]
+  ) =>
+    request<DatasetSummary>("/datasets/pdf/confirm", {
+      method: "POST",
+      body: JSON.stringify({ name, tables }),
+    }),
   getSchema: (id: string) => request<DatasetSummary>(`/datasets/${id}/schema`),
   updateRelationships: (id: string, relationships: Relationship[]) =>
     request<Relationship[]>(`/datasets/${id}/relationships`, {
