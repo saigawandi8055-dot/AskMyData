@@ -9,6 +9,16 @@ from pathlib import Path
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PLACEHOLDER_SECRETS = {
+    "",
+    "change-me",
+    "change-me-to-a-long-random-string-in-production",
+    "replace-with-random-secret",
+    "your-secret-key",
+    "dev-secret",
+    "secret",
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -24,6 +34,8 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     app_base_url: str = "http://localhost:3000"
     secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    session_secret: str = ""
+    auth_secret: str = ""
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     session_cookie_name: str = "askmydata_session"
     session_cookie_secure: bool = False
@@ -32,21 +44,21 @@ class Settings(BaseSettings):
     auth_rate_limit_rpm: int = 15
     google_client_id: str = ""
 
-    # LLM Providers (environment variables only — no hardcoded model names or keys)
+    # LLM Provider: Gemini only (environment variables only — no hardcoded model names or keys)
     llm_provider: str = "gemini"
     gemini_api_key: str = ""
     gemini_model: str = ""
     gemini_fallback_model: str = ""
+    gemini_fallback_model_2: str = ""
     gemini_max_retries: int = 3
     gemini_timeout_seconds: float = 30.0
-
-    openrouter_api_key: str = ""
-    openrouter_model: str = ""
-    openrouter_referer: str = "http://localhost:3000"
-    openrouter_title: str = "AskMyData"
-
-    groq_api_key: str = ""
-    groq_model: str = ""
+    llm_startup_check: bool = True
+    llm_circuit_failure_threshold: int = 2
+    llm_circuit_cooldown_seconds: float = 60.0
+    llm_queue_max_wait_seconds: float = 20.0
+    llm_rpm_per_model: int = 15
+    llm_daily_quota_per_model: int = 100
+    llm_prompt_max_chars: int = 12_000
 
     # Storage & upload limits
     data_dir: Path = Path("./data")
@@ -66,12 +78,46 @@ class Settings(BaseSettings):
 
     # Rate limit & cost caps
     rate_limit_requests_per_minute: int = 30
+    daily_call_cap: int | None = None
     daily_llm_call_cap_per_session: int = 100
 
     @field_validator("llm_provider")
     @classmethod
     def normalize_provider(cls, value: str) -> str:
-        return value.strip().lower()
+        return value.strip().lower() or "gemini"
+
+    @property
+    def effective_daily_call_cap(self) -> int:
+        if self.daily_call_cap is not None and self.daily_call_cap > 0:
+            return self.daily_call_cap
+        return self.daily_llm_call_cap_per_session
+
+    @property
+    def effective_secret_key(self) -> str:
+        for candidate in (self.session_secret, self.auth_secret, self.secret_key):
+            val = candidate.strip()
+            if val and val.lower() not in _PLACEHOLDER_SECRETS:
+                return val
+        return self.secret_key
+
+    def validate_production_secrets(self) -> None:
+        """Refuse to start in non-development mode if secrets still have placeholder values."""
+        if self.app_env.strip().lower() in {"development", "dev", "test"}:
+            return
+        for env_name, val in (
+            ("SESSION_SECRET", self.session_secret),
+            ("AUTH_SECRET", self.auth_secret),
+        ):
+            if val.strip() and val.strip().lower() in _PLACEHOLDER_SECRETS:
+                raise RuntimeError(
+                    f"Refusing to start in {self.app_env} mode: {env_name} is set to a placeholder value."
+                )
+        chosen = (self.session_secret or self.auth_secret or self.secret_key).strip().lower()
+        if chosen in _PLACEHOLDER_SECRETS:
+            raise RuntimeError(
+                f"Refusing to start in {self.app_env} mode: SESSION_SECRET / AUTH_SECRET / SECRET_KEY "
+                "must be set to a strong random value."
+            )
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -94,14 +140,20 @@ class Settings(BaseSettings):
         return self.data_dir / "datasets"
 
     @property
+    def configured_gemini_models(self) -> list[tuple[str, str]]:
+        """Return list of (role, model_id) for all non-empty configured Gemini models."""
+        items: list[tuple[str, str]] = []
+        if self.gemini_model.strip():
+            items.append(("primary", self.gemini_model.strip()))
+        if self.gemini_fallback_model.strip():
+            items.append(("fallback", self.gemini_fallback_model.strip()))
+        if self.gemini_fallback_model_2.strip():
+            items.append(("fallback_2", self.gemini_fallback_model_2.strip()))
+        return items
+
+    @property
     def llm_configured(self) -> bool:
-        if self.llm_provider == "groq":
-            return bool(self.groq_api_key.strip() and self.groq_model.strip())
-        has_gemini = bool(self.gemini_api_key.strip() and (self.gemini_model.strip() or self.gemini_fallback_model.strip()))
-        has_openrouter = bool(
-            self.openrouter_api_key.strip() and self.openrouter_model.strip().endswith(":free")
-        )
-        return has_gemini or has_openrouter
+        return bool(self.gemini_api_key.strip() and self.configured_gemini_models)
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

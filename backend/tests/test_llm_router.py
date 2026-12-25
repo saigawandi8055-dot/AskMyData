@@ -1,34 +1,39 @@
-"""Tests for multi-provider LLM routing, Gemini fallback, OpenRouter ':free' guard, and startup check."""
+"""Tests for Gemini-only model chain, startup validation, circuit breaker, queue wait, and secret checks."""
 
 from __future__ import annotations
 
+import time
+
+import httpx
 import pytest
 
 from app.config import Settings
 from app.llm.base import (
-    BUSY_MESSAGE,
-    LLMAuthOrBillingError,
-    LLMNotConfiguredError,
+    LLMError,
+    LLMInvalidKeyError,
+    LLMModelNotFoundError,
     LLMProvider,
     LLMRateLimitError,
     LLMResponse,
+    LLMTimeoutError,
 )
 from app.llm.factory import create_llm_provider
-from app.llm.openrouter import OpenRouterProvider, is_free_openrouter_model
+from app.llm.gemini import GeminiProvider
 from app.llm.router import RoutedLLMProvider
 
 
-class _StubProvider(LLMProvider):
+class _StubGemini(LLMProvider):
     def __init__(
         self,
-        name: str,
+        role: str,
         model: str,
-        outcome: LLMResponse | Exception,
+        outcomes: list[LLMResponse | Exception],
         configured: bool = True,
     ) -> None:
-        self.provider_name = name
+        self.role = role
+        self.provider_name = "gemini" if role == "primary" else f"gemini_{role}"
         self.model = model
-        self.outcome = outcome
+        self.outcomes = list(outcomes)
         self._configured = configured
         self.call_count = 0
 
@@ -45,83 +50,194 @@ class _StubProvider(LLMProvider):
         temperature: float = 0.0,
     ) -> LLMResponse:
         self.call_count += 1
-        if isinstance(self.outcome, Exception):
-            raise self.outcome
-        return self.outcome
+        outcome = self.outcomes.pop(0) if len(self.outcomes) > 1 else self.outcomes[0]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    def ping(self, timeout_seconds: float = 10.0) -> LLMResponse:
+        return self.generate("Respond with OK.", "ping", json_mode=False)
 
 
-def test_openrouter_free_model_guard() -> None:
-    assert is_free_openrouter_model("meta-llama/llama-3.3-70b-instruct:free") is True
-    assert is_free_openrouter_model("openai/gpt-4o") is False
-    assert is_free_openrouter_model("anthropic/claude-3.5-sonnet") is False
-
-    paid = OpenRouterProvider(api_key="sk-or-test", model="openai/gpt-4o")
-    assert paid.is_configured is False
-    assert paid.rejected_reason is not None
-    assert ":free" in paid.rejected_reason
-
-    with pytest.raises(LLMNotConfiguredError, match=":free"):
-        paid.generate("sys", "usr")
-
-    free = OpenRouterProvider(api_key="sk-or-test", model="meta-llama/llama-3.3-70b-instruct:free")
-    assert free.is_configured is True
-    assert free.rejected_reason is None
-
-
-def test_router_fallback_order_429_and_401() -> None:
-    primary = _StubProvider("gemini", "gemini-primary", LLMRateLimitError("429"))
-    fallback = _StubProvider("gemini_fallback", "gemini-fallback", LLMAuthOrBillingError("401", 401))
-    openrouter = _StubProvider(
-        "openrouter",
-        "meta-llama/llama-3.3-70b-instruct:free",
-        LLMResponse(text='{"ok": true}', model="meta-llama/llama-3.3-70b-instruct:free", provider="openrouter"),
+def test_gemini_chain_fallback_order_primary_to_fallback_2() -> None:
+    p1 = _StubGemini("primary", "gemini-primary", [LLMRateLimitError("429", retry_after_seconds=5.0)])
+    p2 = _StubGemini("fallback", "gemini-fallback", [LLMModelNotFoundError("not found")])
+    p3 = _StubGemini(
+        "fallback_2",
+        "gemini-fallback-2",
+        [LLMResponse(text='{"ok": true}', model="gemini-fallback-2", provider="gemini_fallback_2")],
     )
 
-    router = RoutedLLMProvider([primary, fallback, openrouter])
-    configured, warnings = router.startup_check()
+    router = RoutedLLMProvider([p1, p2, p3])
+    configured, warnings = router.startup_check(run_pings=False)
     assert len(configured) == 3
     assert warnings == []
 
     resp = router.generate("sys", "usr")
-    assert resp.provider == "openrouter"
-    assert primary.call_count == 1
-    assert fallback.call_count == 1
-    assert openrouter.call_count == 1
-    assert router.last_used_label == "openrouter:meta-llama/llama-3.3-70b-instruct:free"
+    assert resp.model == "gemini-fallback-2"
+    assert p1.call_count == 1
+    assert p2.call_count == 1
+    assert p3.call_count == 1
+    assert router.last_used_label == "gemini_fallback_2:gemini-fallback-2"
 
 
-def test_router_total_failure_returns_friendly_busy_message() -> None:
-    p1 = _StubProvider("gemini", "m1", LLMRateLimitError("429"))
-    p2 = _StubProvider("openrouter", "m2:free", LLMAuthOrBillingError("402", 402))
+def test_invalid_key_skips_remaining_models_immediately() -> None:
+    p1 = _StubGemini("primary", "gemini-primary", [LLMInvalidKeyError("The AI key is invalid.", 401)])
+    p2 = _StubGemini(
+        "fallback",
+        "gemini-fallback",
+        [LLMResponse(text='{"ok": true}', model="gemini-fallback", provider="gemini_fallback")],
+    )
     router = RoutedLLMProvider([p1, p2])
+    with pytest.raises(LLMInvalidKeyError):
+        router.generate("sys", "usr")
+    assert p1.call_count == 1
+    assert p2.call_count == 0
 
-    with pytest.raises(LLMRateLimitError, match=BUSY_MESSAGE):
+
+def test_startup_check_warns_on_duplicate_models_and_pings_failures() -> None:
+    p1 = _StubGemini("primary", "gemini-dup", [LLMTimeoutError("timeout")])
+    p2 = _StubGemini("fallback", "gemini-dup", [LLMResponse(text="OK", model="gemini-dup", provider="gemini_fallback")])
+    router = RoutedLLMProvider([p1, p2])
+    configured, warnings = router.startup_check(run_pings=True)
+    assert len(configured) == 2
+    assert any("Duplicate Gemini model" in w for w in warnings)
+    assert any("timeout" in w for w in warnings)
+
+    snap = router.status_snapshot()
+    assert len(snap) == 2
+    assert snap[0]["last_reason"] == "TIMEOUT"
+    assert snap[1]["state"] == "healthy"
+
+
+def test_circuit_breaker_opens_and_recovers() -> None:
+    p1 = _StubGemini(
+        "primary",
+        "gemini-m1",
+        [
+            LLMError("boom"),
+            LLMError("boom"),
+            LLMResponse(text='{"recovered": true}', model="gemini-m1", provider="gemini"),
+        ],
+    )
+    router = RoutedLLMProvider([p1], failure_threshold=2, cooldown_seconds=5.0)
+    with pytest.raises(LLMError):
+        router.generate("sys", "usr")
+    with pytest.raises(LLMError):
         router.generate("sys", "usr")
 
+    # Circuit is now cooling_down; next call skips p1 without calling it
+    snap = router.status_snapshot()
+    assert snap[0]["state"] == "cooling_down"
+    assert p1.call_count == 2
 
-def test_router_factory_and_unconfigured_startup_warning() -> None:
+    with pytest.raises(LLMRateLimitError):
+        router.generate("sys", "usr")
+    assert p1.call_count == 2
+
+    # Simulate cooldown expiry -> circuit recovers
+    router._states[p1.label].cooldown_until = time.monotonic() - 1.0
+    resp = router.generate("sys", "usr")
+    assert resp.text == '{"recovered": true}'
+    assert p1.call_count == 3
+    assert router.status_snapshot()[0]["state"] == "healthy"
+
+
+def test_rpm_queue_waits_when_limit_hit() -> None:
+    p1 = _StubGemini(
+        "primary",
+        "gemini-m1",
+        [
+            LLMResponse(text='{"n": 1}', model="gemini-m1", provider="gemini"),
+            LLMResponse(text='{"n": 2}', model="gemini-m1", provider="gemini"),
+        ],
+    )
+    router = RoutedLLMProvider([p1], rpm_per_model=1, queue_max_wait_seconds=2.0)
+    router.generate("sys", "usr")
+    # Make the recorded call look 59.85s old so queue waits ~0.15s instead of failing
+    router._states[p1.label].minute_calls[0] = time.monotonic() - 59.85
+    resp2 = router.generate("sys", "usr")
+    assert resp2.text == '{"n": 2}'
+    assert resp2.wait_seconds >= 0.05
+
+
+def test_factory_and_production_secret_validation() -> None:
     empty_cfg = Settings(
         gemini_api_key="",
         gemini_model="",
         gemini_fallback_model="",
-        openrouter_api_key="",
-        openrouter_model="paid/model",
+        gemini_fallback_model_2="",
     )
     provider = create_llm_provider(empty_cfg)
     assert isinstance(provider, RoutedLLMProvider)
     assert provider.is_configured is False
-    configured, warnings = provider.startup_check()
+    configured, warnings = provider.startup_check(run_pings=False)
     assert configured == []
     assert len(warnings) >= 1
 
-    # Setting a paid OpenRouter model triggers rejection warning
-    bad_or = Settings(
-        gemini_api_key="",
-        openrouter_api_key="sk-or-fake",
-        openrouter_model="openai/gpt-4o",
-    )
-    provider2 = create_llm_provider(bad_or)
-    assert isinstance(provider2, RoutedLLMProvider)
-    assert provider2.is_configured is False
-    _c, w = provider2.startup_check()
-    assert any(":free" in msg for msg in w)
+    prod_bad = Settings(app_env="production", session_secret="change-me")
+    with pytest.raises(RuntimeError, match="SESSION_SECRET"):
+        prod_bad.validate_production_secrets()
+
+    prod_ok = Settings(app_env="production", session_secret="a-real-random-secret-key-xyz-987654")
+    prod_ok.validate_production_secrets()
+
+
+def test_gemini_provider_http_error_mapping(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _mock_post(status_code: int, body: dict | None = None, headers: dict | None = None):
+        class _Resp:
+            def __init__(self) -> None:
+                self.status_code = status_code
+                self.headers = headers or {}
+                self.text = str(body or "")
+
+            def json(self) -> dict:
+                return body or {}
+
+        class _Client:
+            def __init__(self, *args, **kwargs) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def post(self, *args, **kwargs):
+                return _Resp()
+
+        return _Client
+
+    prov = GeminiProvider(api_key="fake-key", model="gemini-test", max_retries=1, timeout_seconds=1.0)
+
+    monkeypatch.setattr(httpx, "Client", _mock_post(401))
+    with pytest.raises(LLMInvalidKeyError):
+        prov.generate("s", "u")
+
+    monkeypatch.setattr(httpx, "Client", _mock_post(404))
+    with pytest.raises(LLMModelNotFoundError):
+        prov.generate("s", "u")
+
+    monkeypatch.setattr(httpx, "Client", _mock_post(429, {"error": {"message": "PerDay quota"}}, {"Retry-After": "12"}))
+    with pytest.raises(LLMRateLimitError) as exc_info:
+        prov.generate("s", "u")
+    assert exc_info.value.is_daily_quota is True
+    assert exc_info.value.retry_after_seconds == 12.0
+
+    class _TimeoutClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, *args, **kwargs):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "Client", _TimeoutClient)
+    with pytest.raises(LLMTimeoutError):
+        prov.generate("s", "u")

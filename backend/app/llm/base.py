@@ -1,35 +1,76 @@
-"""Provider-agnostic LLM interface and error hierarchy."""
+"""Provider-agnostic LLM interface and specific error hierarchy."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-BUSY_MESSAGE = "The AI is busy. Please try again in a few minutes."
+BUSY_MESSAGE = "The AI is not responding right now. Please try again in a few minutes."
+
+FALLBACK_HELP_SUFFIX = (
+    " You can still run simple questions (row count, column names, null counts, min/max/sum/average, top values),"
+    " view cached answers, browse the schema and glossary, or try again later."
+)
 
 
 class LLMError(Exception):
     """Base error for LLM operations."""
 
+    reason_code: str = "LLM_ERROR"
+    user_message: str = "The AI is not responding."
+
 
 class LLMNotConfiguredError(LLMError):
-    """Raised when no API key or model is configured for the selected provider."""
+    """Raised when no API key or model is configured."""
+
+    reason_code = "LLM_NOT_CONFIGURED"
+    user_message = "No AI API key or model is configured."
+
+
+class LLMInvalidKeyError(LLMError):
+    """Raised on 401/403 (invalid or unauthorized API key)."""
+
+    reason_code = "INVALID_KEY"
+    user_message = "The AI key is invalid."
+
+    def __init__(self, message: str = "The AI key is invalid.", status_code: int = 401) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class LLMAuthOrBillingError(LLMInvalidKeyError):
+    """Backwards-compatible alias for auth/billing failures."""
+
+
+class LLMModelNotFoundError(LLMError):
+    """Raised on 404 (selected model ID does not exist)."""
+
+    reason_code = "MODEL_NOT_FOUND"
+    user_message = "The selected AI model was not found."
+
+
+class LLMTimeoutError(LLMError):
+    """Raised when a model call exceeds its hard timeout."""
+
+    reason_code = "TIMEOUT"
+    user_message = "The AI is not responding."
 
 
 class LLMRateLimitError(LLMError):
     """Raised when the provider returns 429 / quota exhausted."""
 
-    def __init__(self, message: str, retry_after_seconds: float | None = None) -> None:
+    reason_code = "QUOTA_EXHAUSTED"
+    user_message = "Today's free AI limit is reached."
+
+    def __init__(
+        self,
+        message: str = "Today's free AI limit is reached.",
+        retry_after_seconds: float | None = None,
+        is_daily_quota: bool = False,
+    ) -> None:
         super().__init__(message)
         self.retry_after_seconds = retry_after_seconds
-
-
-class LLMAuthOrBillingError(LLMError):
-    """Raised on 401/402 (invalid key or billing required). Router skips without retrying."""
-
-    def __init__(self, message: str, status_code: int = 401) -> None:
-        super().__init__(message)
-        self.status_code = status_code
+        self.is_daily_quota = is_daily_quota
 
 
 @dataclass
@@ -39,10 +80,11 @@ class LLMResponse:
     provider: str
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    wait_seconds: float = 0.0
 
 
 class LLMProvider(ABC):
-    """Abstract interface so Gemini, OpenRouter, Groq, or any other provider plugs in cleanly."""
+    """Abstract interface so Gemini (or any future provider) plugs in cleanly."""
 
     provider_name: str = "unknown"
     model: str = ""

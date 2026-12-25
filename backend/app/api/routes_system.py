@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 
 from app.api.deps import AppContainer, SessionContext, get_container, get_session
+from app.llm.router import RoutedLLMProvider
 from app.models.schemas import MetricsSnapshot, QuotaInfo
 
 router = APIRouter(tags=["system"])
@@ -20,6 +21,33 @@ def health(container: AppContainer = Depends(get_container)) -> dict:
         "llm_configured": container.llm.is_configured,
         "auth_enabled": container.settings.auth_enabled,
         "google_auth_enabled": bool(container.settings.google_client_id),
+    }
+
+
+@router.get("/providers/status")
+def providers_status(container: AppContainer = Depends(get_container)) -> dict:
+    """Return per-model health status (healthy, cooling_down, failing) with no secrets."""
+    if isinstance(container.llm, RoutedLLMProvider):
+        models = container.llm.status_snapshot()
+        queue_wait = container.llm.estimated_queue_wait_seconds()
+    else:
+        models = [
+            {
+                "role": "primary",
+                "model": container.llm.model or "(not set)",
+                "state": "healthy" if container.llm.is_configured else "unconfigured",
+                "last_reason": None,
+                "cooldown_seconds_remaining": 0,
+                "daily_remaining": container.settings.effective_daily_call_cap,
+                "daily_cap": container.settings.effective_daily_call_cap,
+            }
+        ]
+        queue_wait = 0
+    return {
+        "provider": "gemini",
+        "configured": container.llm.is_configured,
+        "models": models,
+        "estimated_queue_wait_seconds": queue_wait,
     }
 
 

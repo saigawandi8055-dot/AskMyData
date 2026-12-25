@@ -36,12 +36,12 @@ def build_container(settings: Settings, llm_override: LLMProvider | None = None)
     settings.ensure_dirs()
     db = AppDatabase(settings.app_db_path)
     llm = llm_override or create_llm_provider(settings)
-    auth = AuthService(db, settings.secret_key, settings.google_client_id)
+    auth = AuthService(db, settings.effective_secret_key, settings.google_client_id)
     glossary = GlossaryService(db)
     verified = VerifiedQueryService(db)
     cache = QueryCacheService(db)
     rate_limiter = SlidingWindowRateLimiter(settings.rate_limit_requests_per_minute)
-    quota = QuotaService(db, settings.daily_llm_call_cap_per_session)
+    quota = QuotaService(db, settings.effective_daily_call_cap)
     metrics = MetricsService(db)
     pipeline = QueryPipeline(
         db=db,
@@ -73,6 +73,7 @@ def create_app(
     llm_override: LLMProvider | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    cfg.validate_production_secrets()
     configure_logging("INFO")
     container = build_container(cfg, llm_override=llm_override)
 
@@ -92,7 +93,7 @@ def create_app(
 
         task = asyncio.create_task(_periodic_cleanup())
         if isinstance(container.llm, RoutedLLMProvider):
-            configured, warnings = container.llm.startup_check()
+            configured, warnings = container.llm.startup_check(run_pings=cfg.llm_startup_check)
             logger.info(
                 "AskMyData backend started",
                 extra={"extra_fields": {"configured_providers": configured, "provider_warnings": warnings}},
