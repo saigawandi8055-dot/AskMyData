@@ -180,6 +180,8 @@ class QueryResponse(BaseModel):
     repair_attempts: int = 0
     llm_calls: int = 0
     cached: bool = False
+    answered_without_ai: bool = False
+    queue_wait_seconds: int = 0
     # Failure/unanswerable/blocked message
     message: str | None = None
     error_code: str | None = None

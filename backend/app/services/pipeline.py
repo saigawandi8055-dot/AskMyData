@@ -14,7 +14,16 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.db.app_db import AppDatabase, utcnow_iso
 from app.db.session_db import QueryExecutionError, execute_readonly_query
-from app.llm.base import LLMError, LLMNotConfiguredError, LLMProvider, LLMRateLimitError
+from app.llm.base import (
+    FALLBACK_HELP_SUFFIX,
+    LLMError,
+    LLMInvalidKeyError,
+    LLMModelNotFoundError,
+    LLMNotConfiguredError,
+    LLMProvider,
+    LLMRateLimitError,
+    LLMTimeoutError,
+)
 from app.logging_config import get_logger
 from app.models.schemas import (
     AmbiguityCheckResult,
@@ -40,6 +49,7 @@ from app.services.chart_selector import (
 )
 from app.services.glossary import GlossaryService
 from app.services.metrics import MetricsService
+from app.services.no_ai import plan_no_ai_answer
 from app.services.rate_limit import DailyQuotaExceeded, QuotaService
 from app.services.schema_context import build_schema_context, build_schema_map
 from app.services.sql_safety import (
@@ -97,7 +107,11 @@ class QueryPipeline:
         relationships = [
             Relationship.model_validate(r) for r in json.loads(dataset_row.get("relationships_json") or "[]")
         ]
-        schema_ctx = build_schema_context(tables, relationships)
+        schema_ctx = build_schema_context(
+            tables,
+            relationships,
+            max_chars=self.settings.llm_prompt_max_chars,
+        )
         schema_map = build_schema_map(tables)
         return tables, relationships, schema_ctx, schema_map
 
@@ -210,6 +224,67 @@ class QueryPipeline:
                 )
                 return self._attach_quota(session_id, cached_resp)
 
+        # 1.5 No-AI template answer (works even when no API key is configured or Gemini is down!)
+        if not skip_ambiguity:
+            no_ai = plan_no_ai_answer(clean_q, tables)
+            if no_ai is not None:
+                if no_ai.direct_columns is not None and no_ai.direct_rows is not None:
+                    resp = QueryResponse(
+                        status="answer",
+                        question=clean_q,
+                        applied_glossary=matched_glossary,
+                        explanation=no_ai.explanation,
+                        assumptions=no_ai.assumptions,
+                        confidence=1.0,
+                        confidence_label="High",
+                        columns=no_ai.direct_columns,
+                        rows=no_ai.direct_rows,
+                        row_count=len(no_ai.direct_rows),
+                        execution_time_ms=(time.perf_counter() - start_total) * 1000.0,
+                        llm_calls=0,
+                        answered_without_ai=True,
+                    )
+                    self._save_history(dataset_id, session_id, resp)
+                    self.cache.set(cache_key, dataset_id, resp.model_dump())
+                    self.metrics.record("answer", latency_ms=resp.execution_time_ms, llm_calls=0)
+                    return self._attach_quota(session_id, resp)
+                if no_ai.sql:
+                    validation = validate_identifiers_against_schema(no_ai.sql, schema_map)
+                    if validation.safe:
+                        try:
+                            exec_res = execute_readonly_query(
+                                Path(dataset_row["db_path"]),
+                                validation.normalized_sql,
+                                max_rows=self.settings.sql_max_rows,
+                                timeout_seconds=self.settings.sql_timeout_seconds,
+                                progress_steps=self.settings.sql_progress_handler_steps,
+                            )
+                            chart = select_chart(exec_res.columns, exec_res.rows, clean_q, tables)
+                            resp = QueryResponse(
+                                status="answer",
+                                question=clean_q,
+                                applied_glossary=matched_glossary,
+                                sql=validation.normalized_sql,
+                                explanation=no_ai.explanation,
+                                assumptions=no_ai.assumptions,
+                                confidence=1.0,
+                                confidence_label="High",
+                                columns=exec_res.columns,
+                                rows=exec_res.rows,
+                                row_count=exec_res.row_count,
+                                truncated=exec_res.truncated,
+                                execution_time_ms=exec_res.execution_time_ms,
+                                chart=chart,
+                                llm_calls=0,
+                                answered_without_ai=True,
+                            )
+                            self._save_history(dataset_id, session_id, resp)
+                            self.cache.set(cache_key, dataset_id, resp.model_dump())
+                            self.metrics.record("answer", latency_ms=(time.perf_counter() - start_total) * 1000.0, llm_calls=0)
+                            return self._attach_quota(session_id, resp)
+                        except QueryExecutionError:
+                            pass
+
         # 2. Check daily LLM quota before calling provider
         try:
             self.quota.assert_available(session_id)
@@ -230,11 +305,11 @@ class QueryPipeline:
             )
             llm_calls += amb_calls
             if amb_err is not None:
-                self.quota.consume(session_id, llm_calls)
+                # Only successful model calls count toward DAILY_CALL_CAP
                 self.metrics.record(
                     "error",
                     latency_ms=(time.perf_counter() - start_total) * 1000.0,
-                    llm_calls=llm_calls,
+                    llm_calls=0,
                 )
                 return self._attach_quota(
                     session_id,
@@ -243,7 +318,7 @@ class QueryPipeline:
                         question=clean_q,
                         message=amb_err[1],
                         error_code=amb_err[0],
-                        llm_calls=llm_calls,
+                        llm_calls=0,
                     ),
                 )
 
@@ -298,12 +373,12 @@ class QueryPipeline:
         )
         llm_calls += gen_calls
         if gen_err is not None or gen_result is None:
-            self.quota.consume(session_id, llm_calls)
-            code, msg = gen_err if gen_err else ("LLM_ERROR", "Failed to generate SQL.")
+            # Only successful model calls count toward DAILY_CALL_CAP
+            code, msg = gen_err if gen_err else ("LLM_ERROR", f"The AI is not responding.{FALLBACK_HELP_SUFFIX}")
             self.metrics.record(
                 "error",
                 latency_ms=(time.perf_counter() - start_total) * 1000.0,
-                llm_calls=llm_calls,
+                llm_calls=0,
             )
             return self._attach_quota(
                 session_id,
@@ -312,7 +387,7 @@ class QueryPipeline:
                     question=clean_q,
                     message=msg,
                     error_code=code,
-                    llm_calls=llm_calls,
+                    llm_calls=0,
                 ),
             )
 
@@ -459,8 +534,12 @@ class QueryPipeline:
         resp = QueryResponse(
             status="error",
             question=clean_q,
-            sql=current_gen.sql,
-            message=f"Could not produce a valid query after {repair_attempts} repair attempt(s): {last_error}",
+            sql=None,
+            message=(
+                "I couldn't answer this reliably from your dataset. "
+                "Try naming the exact column or table, or ask a simpler question like "
+                "'how many rows', 'list columns', or 'average <column>'."
+            ),
             error_code="EXECUTION_FAILED",
             repair_attempts=repair_attempts,
             llm_calls=llm_calls,
@@ -534,11 +613,18 @@ class QueryPipeline:
                     temperature=0.0,
                 )
             except LLMNotConfiguredError as exc:
-                return None, calls, ("LLM_NOT_CONFIGURED", str(exc))
+                return None, calls - 1, ("LLM_NOT_CONFIGURED", f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMInvalidKeyError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMModelNotFoundError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMTimeoutError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
             except LLMRateLimitError as exc:
-                return None, calls, ("RATE_LIMITED", str(exc))
+                msg = str(exc).strip() or exc.user_message
+                return None, calls - 1, ("RATE_LIMITED", f"{msg}{FALLBACK_HELP_SUFFIX}")
             except LLMError as exc:
-                return None, calls, ("LLM_ERROR", str(exc))
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
 
             try:
                 raw_obj = _extract_json_object(resp.text)
@@ -571,11 +657,18 @@ class QueryPipeline:
                     temperature=0.0,
                 )
             except LLMNotConfiguredError as exc:
-                return None, calls, ("LLM_NOT_CONFIGURED", str(exc))
+                return None, calls - 1, ("LLM_NOT_CONFIGURED", f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMInvalidKeyError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMModelNotFoundError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
+            except LLMTimeoutError as exc:
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
             except LLMRateLimitError as exc:
-                return None, calls, ("RATE_LIMITED", str(exc))
+                msg = str(exc).strip() or exc.user_message
+                return None, calls - 1, ("RATE_LIMITED", f"{msg}{FALLBACK_HELP_SUFFIX}")
             except LLMError as exc:
-                return None, calls, ("LLM_ERROR", str(exc))
+                return None, calls - 1, (exc.reason_code, f"{exc.user_message}{FALLBACK_HELP_SUFFIX}")
 
             try:
                 raw_obj = _extract_json_object(resp.text)

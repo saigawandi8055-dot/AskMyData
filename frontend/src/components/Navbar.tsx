@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BarChart3, BookOpen, Clock, Database, Sparkles, User } from "lucide-react";
+import { api } from "@/lib/api";
+import type { ProvidersStatusResponse } from "@/lib/types";
 import { ThemeToggle } from "./ThemeToggle";
 
 interface NavbarProps {
@@ -14,6 +17,33 @@ interface NavbarProps {
 
 export function Navbar({ datasetId, datasetName, quota, isHome = false }: NavbarProps) {
   const pathname = usePathname();
+  const [providerStatus, setProviderStatus] = useState<ProvidersStatusResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .providersStatus()
+      .then((res) => {
+        if (active) setProviderStatus(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const hasHealthy = providerStatus?.models.some((m) => m.state === "healthy") ?? false;
+  const hasCooling = providerStatus?.models.some((m) => m.state === "cooling_down") ?? false;
+  const statusDotClass = !providerStatus?.configured
+    ? "bg-textMuted"
+    : hasHealthy
+    ? "bg-success"
+    : hasCooling
+    ? "bg-goldAccent"
+    : "bg-rose-500";
+  const statusTitle = providerStatus
+    ? providerStatus.models.map((m) => `${m.model}: ${m.state}`).join(" | ")
+    : "Checking AI status";
 
   const navLink = (href: string, label: string, icon: React.ReactNode) => {
     const active = pathname === href;
@@ -99,9 +129,19 @@ export function Navbar({ datasetId, datasetName, quota, isHome = false }: Navbar
             {quota && (
               <span
                 title="Remaining daily AI calls for this session"
-                className="hidden lg:inline-flex items-center rounded-full border border-borderSoft bg-surface px-2.5 py-1 text-xs font-medium text-slateBlue ml-1 tabular-nums"
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-borderSoft bg-surface px-2.5 py-1 text-xs font-medium text-slateBlue ml-1 tabular-nums"
               >
-                {quota.remaining}/{quota.cap} calls
+                <span className={`h-2 w-2 rounded-full ${statusDotClass}`} title={statusTitle} />
+                {quota.remaining}/{quota.cap} AI calls left
+              </span>
+            )}
+            {!quota && providerStatus && (
+              <span
+                title={statusTitle}
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-full border border-borderSoft bg-surface px-2.5 py-1 text-xs font-medium text-slateBlue"
+              >
+                <span className={`h-2 w-2 rounded-full ${statusDotClass}`} />
+                AI
               </span>
             )}
             <ThemeToggle />

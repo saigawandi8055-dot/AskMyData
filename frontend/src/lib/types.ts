@@ -106,6 +106,8 @@ export interface QueryResponse {
   repair_attempts: number;
   llm_calls: number;
   cached: boolean;
+  answered_without_ai?: boolean;
+  queue_wait_seconds?: number;
   message: string | null;
   error_code: string | null;
   remaining_quota: number | null;
@@ -172,8 +174,24 @@ export interface AccountDataSummary {
   study_document_count: number;
 }
 
+export interface ProviderModelStatus {
+  role: string;
+  model: string;
+  state: "healthy" | "cooling_down" | "failing" | "unconfigured";
+  last_reason: string | null;
+  cooldown_seconds_remaining: number;
+  daily_remaining: number;
+  daily_cap: number;
+}
+
+export interface ProvidersStatusResponse {
+  provider: string;
+  configured: boolean;
+  models: ProviderModelStatus[];
+  estimated_queue_wait_seconds: number;
+}
+
 export interface DeleteDataResponse {
-  deleted_datasets: number;
   deleted_study_documents: number;
   account_deleted: boolean;
   message: string;

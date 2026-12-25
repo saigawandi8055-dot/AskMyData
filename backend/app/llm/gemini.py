@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import random
 import re
+import secrets
 import time
 from typing import Any
 
@@ -41,8 +41,8 @@ def _parse_retry_after(resp: httpx.Response, default_seconds: float) -> float:
         m = re.search(r'"retryDelay"\s*:\s*"([0-9.]+)s"', body)
         if m:
             return max(0.5, float(m.group(1)))
-    except Exception:
-        pass
+    except ValueError:
+        return default_seconds
     return default_seconds
 
 
@@ -83,7 +83,7 @@ class GeminiProvider(LLMProvider):
 
     def _backoff_delay(self, attempt: int, base: float | None = None) -> float:
         raw = base if base is not None else float(min(2**attempt, 8))
-        jitter = random.uniform(0.05, 0.45)
+        jitter = 0.05 + (secrets.randbelow(400) / 1000.0)
         return min(raw + jitter, 10.0)
 
     def generate(

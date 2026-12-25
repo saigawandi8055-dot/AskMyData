@@ -7,6 +7,7 @@ import type {
   HealthInfo,
   HistoryItem,
   MetricsSnapshot,
+  ProvidersStatusResponse,
   QueryResponse,
   QuotaInfo,
   Relationship,
@@ -52,6 +53,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   baseUrl: API_BASE,
   health: () => request<HealthInfo>("/health"),
+  providersStatus: () => request<ProvidersStatusResponse>("/providers/status"),
   metrics: () => request<MetricsSnapshot>("/metrics"),
   quota: () => request<QuotaInfo>("/quota"),
   wrongFeedback: (datasetId?: string) =>

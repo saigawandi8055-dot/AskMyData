@@ -1,4 +1,4 @@
-"""Compact schema prompt context builder with sample values and join paths."""
+"""Compact schema prompt context builder with sample values, stats, join paths, and size cap."""
 
 from __future__ import annotations
 
@@ -8,8 +8,12 @@ from app.models.schemas import Relationship, TableProfile
 def build_schema_context(
     tables: list[TableProfile],
     relationships: list[Relationship] | None = None,
+    max_chars: int = 12_000,
 ) -> str:
-    """Build a compact, grounded representation of tables, columns, sample values, and joins."""
+    """Build a compact, grounded representation of tables, columns, sample values, and joins.
+
+    Never sends raw rows. Enforces a hard character cap to keep token usage low.
+    """
     lines: list[str] = ["SQLite Database Schema:"]
     for tbl in tables:
         lines.append(f"\nTable: {tbl.name} ({tbl.row_count} rows)")
@@ -17,13 +21,14 @@ def build_schema_context(
             parts = [f"{col.name} ({col.sql_type}, {col.type})"]
             if col.is_primary_key_candidate:
                 parts.append("PK")
+            parts.append(f"{col.distinct_count} distinct")
             if col.null_pct > 0:
                 parts.append(f"{col.null_pct:.1f}% null")
             if col.sample_values:
                 if col.type == "date" and len(col.sample_values) == 2:
                     parts.append(f"range: {col.sample_values[0]} to {col.sample_values[1]}")
                 else:
-                    vals = ", ".join(repr(v) for v in col.sample_values[:8])
+                    vals = ", ".join(repr(v) for v in col.sample_values[:5])
                     parts.append(f"samples: [{vals}]")
             lines.append("  - " + " | ".join(parts))
 
@@ -36,7 +41,10 @@ def build_schema_context(
             )
         lines.append("</JOIN_PATHS>")
 
-    return "\n".join(lines)
+    text = "\n".join(lines)
+    if max_chars > 0 and len(text) > max_chars:
+        text = text[: max_chars - 30] + "\n... (schema truncated for size)"
+    return text
 
 
 def build_schema_map(tables: list[TableProfile]) -> dict[str, set[str]]:
