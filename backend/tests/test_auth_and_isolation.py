@@ -71,3 +71,43 @@ def test_register_login_and_persisted_datasets(client: TestClient) -> None:
     )
     assert login.status_code == 200
     assert client.get(f"/api/v1/datasets/{ds['id']}/schema").status_code == 200
+
+
+def test_data_summary_delete_data_and_delete_account(client: TestClient) -> None:
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "deleter@example.com", "password": "strongpassword123", "name": "Deleter"},
+    )
+    assert reg.status_code == 201
+
+    ds = client.post("/api/v1/datasets/sample").json()
+    client.post(
+        f"/api/v1/datasets/{ds['id']}/glossary",
+        json={"term": "vip", "definition": "total_amount >= 1000"},
+    )
+
+    summary = client.get("/api/v1/auth/data-summary").json()
+    assert summary["dataset_count"] == 1
+    assert summary["glossary_count"] == 1
+
+    # Delete data only (keeps account)
+    del_data = client.delete("/api/v1/auth/data")
+    assert del_data.status_code == 200
+    assert del_data.json()["deleted_datasets"] == 1
+    assert del_data.json()["account_deleted"] is False
+    assert client.get("/api/v1/auth/me").json()["is_guest"] is False
+    assert client.get("/api/v1/auth/data-summary").json()["dataset_count"] == 0
+
+    # Delete account permanently
+    client.post("/api/v1/datasets/sample")
+    del_acct = client.delete("/api/v1/auth/me")
+    assert del_acct.status_code == 200
+    assert del_acct.json()["account_deleted"] is True
+    assert client.get("/api/v1/auth/me").json()["is_guest"] is True
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "deleter@example.com", "password": "strongpassword123"},
+        ).status_code
+        == 401
+    )

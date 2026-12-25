@@ -9,12 +9,13 @@ import json
 import secrets
 import time
 import uuid
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 from app.db.app_db import AppDatabase, utcnow_iso
-from app.models.auth import UserProfile
+from app.models.auth import AccountDataSummary, DeleteDataResponse, UserProfile
 
 _PBKDF2_ITERATIONS = 200_000
 
@@ -180,3 +181,116 @@ class AuthService:
         sid = f"g:{uuid.uuid4().hex[:16]}"
         token = sign_session_token({"sid": sid, "uid": None, "guest": True}, self.secret_key)
         return sid, token
+
+    def get_data_summary(self, session_id: str, user_id: str | None) -> AccountDataSummary:
+        if user_id:
+            ds_row = self.db.fetch_one(
+                "SELECT COUNT(*) AS cnt FROM datasets WHERE user_id = ? OR owner_session_id = ?",
+                (user_id, session_id),
+            )
+            gl_row = self.db.fetch_one(
+                """
+                SELECT COUNT(*) AS cnt FROM glossary_entries g
+                JOIN datasets d ON d.id = g.dataset_id
+                WHERE d.user_id = ? OR d.owner_session_id = ?
+                """,
+                (user_id, session_id),
+            )
+            hi_row = self.db.fetch_one(
+                """
+                SELECT COUNT(*) AS cnt FROM query_history h
+                JOIN datasets d ON d.id = h.dataset_id
+                WHERE d.user_id = ? OR d.owner_session_id = ?
+                """,
+                (user_id, session_id),
+            )
+            st_row = self.db.fetch_one(
+                "SELECT COUNT(*) AS cnt FROM study_documents WHERE user_id = ? OR owner_session_id = ?",
+                (user_id, session_id),
+            )
+        else:
+            ds_row = self.db.fetch_one(
+                "SELECT COUNT(*) AS cnt FROM datasets WHERE owner_session_id = ?",
+                (session_id,),
+            )
+            gl_row = self.db.fetch_one(
+                """
+                SELECT COUNT(*) AS cnt FROM glossary_entries g
+                JOIN datasets d ON d.id = g.dataset_id
+                WHERE d.owner_session_id = ?
+                """,
+                (session_id,),
+            )
+            hi_row = self.db.fetch_one(
+                """
+                SELECT COUNT(*) AS cnt FROM query_history h
+                JOIN datasets d ON d.id = h.dataset_id
+                WHERE d.owner_session_id = ?
+                """,
+                (session_id,),
+            )
+            st_row = self.db.fetch_one(
+                "SELECT COUNT(*) AS cnt FROM study_documents WHERE owner_session_id = ?",
+                (session_id,),
+            )
+        return AccountDataSummary(
+            dataset_count=int(ds_row["cnt"] if ds_row else 0),
+            glossary_count=int(gl_row["cnt"] if gl_row else 0),
+            history_count=int(hi_row["cnt"] if hi_row else 0),
+            study_document_count=int(st_row["cnt"] if st_row else 0),
+        )
+
+    def delete_user_data(
+        self,
+        session_id: str,
+        user_id: str | None,
+        *,
+        delete_account: bool = False,
+    ) -> DeleteDataResponse:
+        if user_id:
+            datasets = self.db.fetch_all(
+                "SELECT id, db_path FROM datasets WHERE user_id = ? OR owner_session_id = ?",
+                (user_id, session_id),
+            )
+            study_docs = self.db.fetch_all(
+                "SELECT id FROM study_documents WHERE user_id = ? OR owner_session_id = ?",
+                (user_id, session_id),
+            )
+        else:
+            datasets = self.db.fetch_all(
+                "SELECT id, db_path FROM datasets WHERE owner_session_id = ?",
+                (session_id,),
+            )
+            study_docs = self.db.fetch_all(
+                "SELECT id FROM study_documents WHERE owner_session_id = ?",
+                (session_id,),
+            )
+
+        for ds in datasets:
+            db_path = Path(str(ds["db_path"]))
+            if db_path.exists():
+                db_path.unlink(missing_ok=True)
+            self.db.execute("DELETE FROM datasets WHERE id = ?", (ds["id"],))
+
+        for doc in study_docs:
+            self.db.execute("DELETE FROM study_documents WHERE id = ?", (doc["id"],))
+
+        self.db.execute("DELETE FROM session_quota WHERE session_id = ?", (session_id,))
+
+        account_deleted = False
+        if delete_account and user_id:
+            self.db.execute("DELETE FROM email_tokens WHERE user_id = ?", (user_id,))
+            self.db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+            account_deleted = True
+
+        msg = (
+            "Your account and all associated data have been permanently deleted."
+            if account_deleted
+            else "All your uploaded datasets, glossaries, history, and study documents have been deleted."
+        )
+        return DeleteDataResponse(
+            deleted_datasets=len(datasets),
+            deleted_study_documents=len(study_docs),
+            account_deleted=account_deleted,
+            message=msg,
+        )

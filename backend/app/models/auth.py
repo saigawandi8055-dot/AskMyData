@@ -32,3 +32,17 @@ class AuthResponse(BaseModel):
     user: UserProfile
     token: str
     message: str = "Authenticated"
+
+
+class AccountDataSummary(BaseModel):
+    dataset_count: int = 0
+    glossary_count: int = 0
+    history_count: int = 0
+    study_document_count: int = 0
+
+
+class DeleteDataResponse(BaseModel):
+    deleted_datasets: int = 0
+    deleted_study_documents: int = 0
+    account_deleted: bool = False
+    message: str = "Your data has been deleted."
