@@ -334,9 +334,10 @@ export default function StudyCornerPage() {
         {error && (
           <div
             role="alert"
-            className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-200 print:hidden"
+            className="rounded-2xl border border-goldAccent/60 bg-goldAccent/10 px-4 py-3 text-sm text-ink print:hidden"
           >
-            {error}
+            <p className="font-bold">AI unavailable</p>
+            <p className="mt-0.5 text-xs text-slateBlue">{error}</p>
           </div>
         )}
 
@@ -615,11 +616,30 @@ export default function StudyCornerPage() {
                     )}
                   </div>
                 ) : (
-                  <p className="text-xs text-textMuted leading-relaxed">
-                    Click any source chip (like <span className="font-semibold">Page 1</span> or{" "}
-                    <span className="font-semibold">Slide 2</span>) to inspect the exact passage
-                    from your document.
-                  </p>
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-textMuted leading-relaxed">
+                      Click any source chip or choose an extracted section below to read the exact
+                      passage from your document:
+                    </p>
+                    <div className="max-h-72 overflow-y-auto space-y-1.5">
+                      {activeDoc.chunks.map((ch) => (
+                        <button
+                          key={ch.ref}
+                          type="button"
+                          onClick={() =>
+                            setInspectedCitation({
+                              citation: { ref: ch.ref, snippet: ch.text.slice(0, 140) },
+                              chunk: ch,
+                            })
+                          }
+                          className="w-full rounded-xl border border-borderSoft bg-surfaceMuted px-3 py-2 text-left text-xs hover:border-indigoBrand transition"
+                        >
+                          <div className="font-semibold text-ink">{ch.ref}</div>
+                          <div className="truncate text-textMuted">{ch.text}</div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </div>
             </aside>

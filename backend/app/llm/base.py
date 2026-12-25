@@ -28,12 +28,22 @@ class LLMNotConfiguredError(LLMError):
 
 
 class LLMInvalidKeyError(LLMError):
-    """Raised on 401/403 (invalid or unauthorized API key)."""
+    """Raised on 401/403/ACCESS_TOKEN_TYPE_UNSUPPORTED (invalid or unsupported API key)."""
 
     reason_code = "INVALID_KEY"
-    user_message = "The AI key is invalid."
+    user_message = (
+        "Google rejected this API key. Create a new key in Google AI Studio "
+        "(a new project may help) and test it with the command in the README"
+    )
 
-    def __init__(self, message: str = "The AI key is invalid.", status_code: int = 401) -> None:
+    def __init__(
+        self,
+        message: str = (
+            "Google rejected this API key. Create a new key in Google AI Studio "
+            "(a new project may help) and test it with the command in the README"
+        ),
+        status_code: int = 401,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
 
@@ -46,25 +56,25 @@ class LLMModelNotFoundError(LLMError):
     """Raised on 404 (selected model ID does not exist)."""
 
     reason_code = "MODEL_NOT_FOUND"
-    user_message = "The selected AI model was not found."
+    user_message = "Model not found, check the model ID"
 
 
 class LLMTimeoutError(LLMError):
     """Raised when a model call exceeds its hard timeout."""
 
     reason_code = "TIMEOUT"
-    user_message = "The AI is not responding."
+    user_message = "The AI is not responding"
 
 
 class LLMRateLimitError(LLMError):
     """Raised when the provider returns 429 / quota exhausted."""
 
     reason_code = "QUOTA_EXHAUSTED"
-    user_message = "Today's free AI limit is reached."
+    user_message = "Free limit reached, try again later"
 
     def __init__(
         self,
-        message: str = "Today's free AI limit is reached.",
+        message: str = "Free limit reached, try again later",
         retry_after_seconds: float | None = None,
         is_daily_quota: bool = False,
     ) -> None:

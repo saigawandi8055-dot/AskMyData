@@ -41,9 +41,13 @@ export function Navbar({ datasetId, datasetName, quota, isHome = false }: Navbar
     : hasCooling
     ? "bg-goldAccent"
     : "bg-rose-500";
-  const statusTitle = providerStatus
-    ? providerStatus.models.map((m) => `${m.model}: ${m.state}`).join(" | ")
-    : "Checking AI status";
+  const statusTitle = !providerStatus
+    ? "Checking AI status"
+    : !providerStatus.configured
+    ? "Not configured"
+    : providerStatus.models
+        .map((m) => `${m.model}: ${m.status_label || m.state}${m.message ? ` — ${m.message}` : ""}`)
+        .join(" | ");
 
   const navLink = (href: string, label: string, icon: React.ReactNode) => {
     const active = pathname === href;

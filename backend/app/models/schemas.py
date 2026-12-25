@@ -181,6 +181,7 @@ class QueryResponse(BaseModel):
     llm_calls: int = 0
     cached: bool = False
     answered_without_ai: bool = False
+    demo_answer: bool = False
     queue_wait_seconds: int = 0
     # Failure/unanswerable/blocked message
     message: str | None = None

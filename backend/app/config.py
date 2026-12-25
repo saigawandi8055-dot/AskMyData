@@ -19,6 +19,17 @@ _PLACEHOLDER_SECRETS = {
     "secret",
 }
 
+_PLACEHOLDER_MODEL_MARKERS = ("your-", "another_", "_id_", "placeholder", "example", "replace-", "change-me")
+
+
+def is_placeholder_value(val: str) -> bool:
+    low = val.strip().lower()
+    if not low:
+        return True
+    if low in _PLACEHOLDER_SECRETS:
+        return True
+    return any(marker in low for marker in _PLACEHOLDER_MODEL_MARKERS)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -61,6 +72,7 @@ class Settings(BaseSettings):
     llm_prompt_max_chars: int = 12_000
 
     # Storage & upload limits
+    demo_mode: bool = False
     data_dir: Path = Path("./data")
     max_upload_size_mb: int = 10
     max_upload_rows: int = 100_000
@@ -121,6 +133,10 @@ class Settings(BaseSettings):
                 "must be set to a strong random value."
             )
 
+    def has_placeholder_secret(self) -> bool:
+        chosen = (self.session_secret or self.auth_secret or self.secret_key).strip().lower()
+        return chosen in _PLACEHOLDER_SECRETS
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -143,19 +159,22 @@ class Settings(BaseSettings):
 
     @property
     def configured_gemini_models(self) -> list[tuple[str, str]]:
-        """Return list of (role, model_id) for all non-empty configured Gemini models."""
+        """Return list of (role, model_id) for all non-placeholder configured Gemini models."""
         items: list[tuple[str, str]] = []
-        if self.gemini_model.strip():
-            items.append(("primary", self.gemini_model.strip()))
-        if self.gemini_fallback_model.strip():
-            items.append(("fallback", self.gemini_fallback_model.strip()))
-        if self.gemini_fallback_model_2.strip():
-            items.append(("fallback_2", self.gemini_fallback_model_2.strip()))
+        for role, raw in (
+            ("primary", self.gemini_model),
+            ("fallback", self.gemini_fallback_model),
+            ("fallback_2", self.gemini_fallback_model_2),
+        ):
+            val = raw.strip()
+            if val and not is_placeholder_value(val):
+                items.append((role, val))
         return items
 
     @property
     def llm_configured(self) -> bool:
-        return bool(self.gemini_api_key.strip() and self.configured_gemini_models)
+        key = self.gemini_api_key.strip()
+        return bool(key and not is_placeholder_value(key) and self.configured_gemini_models)
 
     def ensure_dirs(self) -> None:
         self.data_dir.mkdir(parents=True, exist_ok=True)

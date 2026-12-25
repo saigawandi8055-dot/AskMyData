@@ -68,11 +68,74 @@ def test_no_ai_answers_work_with_no_api_key(tmp_path: Path) -> None:
         assert r_top["answered_without_ai"] is True
         assert 1 <= r_top["row_count"] <= 3
 
+        # Simple group-by total: "total X by Y"
+        r_grp = tc.post(f"/api/v1/datasets/{ds_id}/ask", json={"question": "total total_amount by status"}).json()
+        assert r_grp["status"] == "answer"
+        assert r_grp["answered_without_ai"] is True
+        assert r_grp["row_count"] >= 1
+
+        # Simple exact-value filter
+        r_flt = tc.post(f"/api/v1/datasets/{ds_id}/ask", json={"question": "orders where status is delivered"}).json()
+        assert r_flt["status"] == "answer"
+        assert r_flt["answered_without_ai"] is True
+        assert r_flt["row_count"] >= 1
+
+        # Rule-based clarification + resolution without AI
+        r_clar = tc.post(f"/api/v1/datasets/{ds_id}/ask", json={"question": "Who is my best customer?"}).json()
+        assert r_clar["status"] == "clarification"
+        assert r_clar["llm_calls"] == 0
+        opt = r_clar["terms"][0]["options"][0]
+        r_res = tc.post(
+            f"/api/v1/datasets/{ds_id}/clarify",
+            json={
+                "pending_id": r_clar["pending_id"],
+                "selections": [{"term": "best customer", "option_id": opt["id"], "label": opt["label"], "definition": opt["definition"]}],
+            },
+        ).json()
+        assert r_res["status"] == "answer"
+        assert r_res["answered_without_ai"] is True
+        assert r_res["llm_calls"] == 0
+
         # Quota never consumed by no-AI answers
         q = tc.get("/api/v1/quota").json()
         assert q["cap"] == 25
         assert q["used_today"] == 0
         assert q["remaining"] == 25
+
+
+def test_demo_mode_applies_only_to_sample_dataset(tmp_path: Path) -> None:
+    cfg = Settings(
+        data_dir=tmp_path / "data",
+        secret_key="test-secret-demo-mode-1234567890",
+        gemini_api_key="",
+        gemini_model="",
+        llm_startup_check=False,
+        demo_mode=True,
+    )
+    app = create_app(settings=cfg)
+    with TestClient(app) as tc:
+        # Sample dataset gets labeled demo answer
+        ds_sample = tc.post("/api/v1/datasets/sample").json()["id"]
+        demo_resp = tc.post(
+            f"/api/v1/datasets/{ds_sample}/ask",
+            json={"question": "Show monthly revenue trend"},
+        ).json()
+        assert demo_resp["status"] == "answer"
+        assert demo_resp["demo_answer"] is True
+        assert demo_resp["llm_calls"] == 0
+
+        # Uploaded CSV must NEVER use demo mode
+        up = tc.post(
+            "/api/v1/datasets/upload",
+            files={"files": ("my_sales.csv", b"month,amount\n2025-01,100\n2025-02,200\n", "text/csv")},
+        ).json()
+        up_resp = tc.post(
+            f"/api/v1/datasets/{up['id']}/ask",
+            json={"question": "Show monthly revenue trend"},
+        ).json()
+        assert up_resp["demo_answer"] is False
+        assert up_resp["status"] == "error"
+        assert up_resp["error_code"] == "LLM_NOT_CONFIGURED"
 
 
 def test_only_successful_llm_calls_count_toward_daily_cap_and_cache_works(

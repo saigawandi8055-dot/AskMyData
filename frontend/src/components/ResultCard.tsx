@@ -147,6 +147,11 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
               Answered without AI
             </span>
           )}
+          {result.demo_answer && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-goldAccent/60 bg-goldAccent/20 px-2.5 py-1 text-xs font-semibold text-ink">
+              Demo answer
+            </span>
+          )}
           {result.cached && (
             <span className="inline-flex items-center gap-1 rounded-full bg-surfaceMuted px-2.5 py-1 text-xs font-medium text-slateBlue">
               <Zap className="h-3 w-3 text-goldAccent" /> Cached

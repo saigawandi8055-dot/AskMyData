@@ -107,6 +107,7 @@ export interface QueryResponse {
   llm_calls: number;
   cached: boolean;
   answered_without_ai?: boolean;
+  demo_answer?: boolean;
   queue_wait_seconds?: number;
   message: string | null;
   error_code: string | null;
@@ -178,7 +179,9 @@ export interface ProviderModelStatus {
   role: string;
   model: string;
   state: "healthy" | "cooling_down" | "failing" | "unconfigured";
+  status_label?: string;
   last_reason: string | null;
+  message?: string | null;
   cooldown_seconds_remaining: number;
   daily_remaining: number;
   daily_cap: number;

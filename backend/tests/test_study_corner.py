@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from docx import Document as DocxDocument
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from reportlab.pdfgen import canvas
 from app.config import Settings
 from app.db.app_db import AppDatabase
 from app.llm.base import LLMTimeoutError
+from app.main import create_app
 from app.services.cleanup import cleanup_expired_datasets
 from app.services.study_extract import StudyChunk, extract_study_document
 from app.services.study_pipeline import SourceCitation, verify_citation
@@ -225,3 +227,34 @@ def test_study_document_ttl_cleanup(tmp_settings: Settings) -> None:
     deleted = cleanup_expired_datasets(db)
     assert deleted == 1
     assert db.fetch_one("SELECT id FROM study_documents WHERE id = 'doc_expired'") is None
+
+
+def test_study_corner_works_without_api_key_for_extraction_and_sections(tmp_path: Path) -> None:
+    cfg = Settings(
+        data_dir=tmp_path / "data",
+        secret_key="test-secret-study-nokey-1234567890",
+        gemini_api_key="",
+        gemini_model="",
+        llm_startup_check=False,
+    )
+    app = create_app(settings=cfg)
+    with TestClient(app) as tc:
+        up = tc.post(
+            "/api/v1/study/upload",
+            files={"file": ("lecture.txt", b"Section one covers photosynthesis and chlorophyll.", "text/plain")},
+        )
+        assert up.status_code == 201
+        doc = up.json()
+        assert len(doc["chunks"]) == 1
+        assert "photosynthesis" in doc["chunks"][0]["text"]
+
+        gen = tc.post(
+            f"/api/v1/study/{doc['id']}/generate",
+            json={"mode": "study", "tab": "summary"},
+        )
+        assert gen.status_code == 503
+        assert "extracted pages" in gen.json()["detail"].lower()
+
+        # Extracted document & sections remain browsable
+        fetched = tc.get(f"/api/v1/study/{doc['id']}").json()
+        assert len(fetched["chunks"]) == 1

@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 
+from app.config import is_placeholder_value
 from app.llm.base import (
     LLMAuthOrBillingError,
     LLMError,
@@ -56,7 +57,11 @@ def _is_daily_quota_error(resp: httpx.Response) -> bool:
 
 def _is_invalid_key_body(resp: httpx.Response) -> bool:
     text = (resp.text or "").lower()
-    return "api_key_invalid" in text or "api key not valid" in text
+    return (
+        "api_key_invalid" in text
+        or "api key not valid" in text
+        or "access_token_type_unsupported" in text
+    )
 
 
 class GeminiProvider(LLMProvider):
@@ -79,7 +84,12 @@ class GeminiProvider(LLMProvider):
 
     @property
     def is_configured(self) -> bool:
-        return bool(self._api_key and self.model)
+        return bool(
+            self._api_key
+            and not is_placeholder_value(self._api_key)
+            and self.model
+            and not is_placeholder_value(self.model)
+        )
 
     def _backoff_delay(self, attempt: int, base: float | None = None) -> float:
         raw = base if base is not None else float(min(2**attempt, 8))
@@ -147,16 +157,16 @@ class GeminiProvider(LLMProvider):
 
             if resp.status_code in {401, 402, 403}:
                 raise LLMAuthOrBillingError(
-                    "The AI key is invalid.",
+                    LLMInvalidKeyError.user_message,
                     status_code=resp.status_code,
                 )
 
             if resp.status_code == 400 and _is_invalid_key_body(resp):
-                raise LLMInvalidKeyError("The AI key is invalid.", status_code=400)
+                raise LLMInvalidKeyError(LLMInvalidKeyError.user_message, status_code=400)
 
             if resp.status_code == 404:
                 raise LLMModelNotFoundError(
-                    f"The selected AI model was not found ({self.model})."
+                    f"Model not found, check the model ID ({self.model})."
                 )
 
             if resp.status_code == 429:
@@ -176,11 +186,7 @@ class GeminiProvider(LLMProvider):
                 if not daily and attempt < retries:
                     time.sleep(self._backoff_delay(attempt, retry_after))
                     continue
-                msg = (
-                    "Today's free AI limit is reached."
-                    if daily
-                    else f"Gemini rate limit reached for {self.model}."
-                )
+                msg = "Free limit reached, try again later"
                 raise LLMRateLimitError(msg, retry_after_seconds=retry_after, is_daily_quota=daily)
 
             if resp.status_code >= 500:

@@ -47,9 +47,14 @@ from app.services.chart_selector import (
     generate_sanity_warnings,
     select_chart,
 )
+from app.services.demo_answers import match_demo_answer
 from app.services.glossary import GlossaryService
 from app.services.metrics import MetricsService
-from app.services.no_ai import plan_no_ai_answer
+from app.services.no_ai import (
+    detect_rule_based_ambiguity,
+    plan_no_ai_answer,
+    resolve_rule_based_clarification,
+)
 from app.services.rate_limit import DailyQuotaExceeded, QuotaService
 from app.services.schema_context import build_schema_context, build_schema_map
 from app.services.sql_safety import (
@@ -224,9 +229,9 @@ class QueryPipeline:
                 )
                 return self._attach_quota(session_id, cached_resp)
 
-        # 1.5 No-AI template answer (works even when no API key is configured or Gemini is down!)
+        # 1.5 No-AI template answer & Demo mode (sample dataset only)
         if not skip_ambiguity:
-            no_ai = plan_no_ai_answer(clean_q, tables)
+            no_ai = plan_no_ai_answer(clean_q, tables, _rels)
             if no_ai is not None:
                 if no_ai.direct_columns is not None and no_ai.direct_rows is not None:
                     resp = QueryResponse(
@@ -284,6 +289,118 @@ class QueryPipeline:
                             return self._attach_quota(session_id, resp)
                         except QueryExecutionError:
                             pass
+
+            demo_spec = match_demo_answer(
+                clean_q,
+                is_sample=bool(dataset_row.get("is_sample")),
+                demo_mode=self.settings.demo_mode,
+            )
+            if demo_spec is not None:
+                validation = validate_identifiers_against_schema(demo_spec.sql, schema_map)
+                if validation.safe:
+                    exec_res = execute_readonly_query(
+                        Path(dataset_row["db_path"]),
+                        validation.normalized_sql,
+                        max_rows=self.settings.sql_max_rows,
+                        timeout_seconds=self.settings.sql_timeout_seconds,
+                        progress_steps=self.settings.sql_progress_handler_steps,
+                    )
+                    chart = select_chart(exec_res.columns, exec_res.rows, clean_q, tables)
+                    resp = QueryResponse(
+                        status="answer",
+                        question=clean_q,
+                        applied_glossary=matched_glossary,
+                        sql=validation.normalized_sql,
+                        explanation=demo_spec.explanation,
+                        assumptions=demo_spec.assumptions,
+                        confidence=1.0,
+                        confidence_label="High",
+                        columns=exec_res.columns,
+                        rows=exec_res.rows,
+                        row_count=exec_res.row_count,
+                        truncated=exec_res.truncated,
+                        execution_time_ms=exec_res.execution_time_ms,
+                        chart=chart,
+                        llm_calls=0,
+                        demo_answer=True,
+                    )
+                    self._save_history(dataset_id, session_id, resp)
+                    self.metrics.record("answer", latency_ms=(time.perf_counter() - start_total) * 1000.0, llm_calls=0)
+                    return self._attach_quota(session_id, resp)
+
+            # Rule-based ambiguity detection for known vague terms (works without AI)
+            if (not self.llm.is_configured) or (self.llm.provider_name != "mock"):
+                rule_terms = detect_rule_based_ambiguity(clean_q, tables, glossary_entries)
+                if rule_terms:
+                    pending_id = f"pnd_{uuid.uuid4().hex[:12]}"
+                    self.db.execute(
+                        """
+                        INSERT INTO pending_clarifications
+                            (id, dataset_id, owner_session_id, question, terms_json, created_at, resolved)
+                        VALUES (?, ?, ?, ?, ?, ?, 0)
+                        """,
+                        (
+                            pending_id,
+                            dataset_id,
+                            session_id,
+                            clean_q,
+                            json.dumps([t.model_dump() for t in rule_terms]),
+                            utcnow_iso(),
+                        ),
+                    )
+                    resp = QueryResponse(
+                        status="clarification",
+                        question=clean_q,
+                        pending_id=pending_id,
+                        terms=rule_terms,
+                        applied_glossary=matched_glossary,
+                        llm_calls=0,
+                        message="I want to make sure I measure this the way you mean. Pick a definition below:",
+                    )
+                    self._save_history(dataset_id, session_id, resp)
+                    self.metrics.record(
+                        "clarification",
+                        latency_ms=(time.perf_counter() - start_total) * 1000.0,
+                        llm_calls=0,
+                    )
+                    return self._attach_quota(session_id, resp)
+
+        # If this is a clarified question for known rule-based terms and no LLM is available, resolve deterministically
+        if skip_ambiguity:
+            rule_plan = resolve_rule_based_clarification(clean_q, tables, glossary_entries)
+            if rule_plan and rule_plan.sql and (not self.llm.is_configured or self.llm.provider_name != "mock"):
+                validation = validate_identifiers_against_schema(rule_plan.sql, schema_map)
+                if validation.safe:
+                    exec_res = execute_readonly_query(
+                        Path(dataset_row["db_path"]),
+                        validation.normalized_sql,
+                        max_rows=self.settings.sql_max_rows,
+                        timeout_seconds=self.settings.sql_timeout_seconds,
+                        progress_steps=self.settings.sql_progress_handler_steps,
+                    )
+                    chart = select_chart(exec_res.columns, exec_res.rows, clean_q, tables)
+                    resp = QueryResponse(
+                        status="answer",
+                        question=clean_q,
+                        applied_glossary=matched_glossary,
+                        sql=validation.normalized_sql,
+                        explanation=rule_plan.explanation,
+                        assumptions=rule_plan.assumptions,
+                        confidence=1.0,
+                        confidence_label="High",
+                        columns=exec_res.columns,
+                        rows=exec_res.rows,
+                        row_count=exec_res.row_count,
+                        truncated=exec_res.truncated,
+                        execution_time_ms=exec_res.execution_time_ms,
+                        chart=chart,
+                        llm_calls=0,
+                        answered_without_ai=True,
+                    )
+                    self._save_history(dataset_id, session_id, resp)
+                    self.cache.set(cache_key, dataset_id, resp.model_dump())
+                    self.metrics.record("answer", latency_ms=(time.perf_counter() - start_total) * 1000.0, llm_calls=0)
+                    return self._attach_quota(session_id, resp)
 
         # 2. Check daily LLM quota before calling provider
         try:

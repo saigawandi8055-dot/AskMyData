@@ -83,6 +83,10 @@ def create_app(
     cfg = settings or get_settings()
     cfg.validate_production_secrets()
     configure_logging("INFO")
+    if cfg.has_placeholder_secret():
+        logger.warning(
+            "Using placeholder session secret in development mode. Set SESSION_SECRET or AUTH_SECRET before deploying."
+        )
     container = build_container(cfg, llm_override=llm_override)
 
     @asynccontextmanager

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 import httpx
 import pytest
@@ -215,6 +216,14 @@ def test_gemini_provider_http_error_mapping(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(LLMInvalidKeyError):
         prov.generate("s", "u")
 
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        _mock_post(400, {"error": {"status": "INVALID_ARGUMENT", "message": "ACCESS_TOKEN_TYPE_UNSUPPORTED"}}),
+    )
+    with pytest.raises(LLMInvalidKeyError, match="Google rejected this API key"):
+        prov.generate("s", "u")
+
     monkeypatch.setattr(httpx, "Client", _mock_post(404))
     with pytest.raises(LLMModelNotFoundError):
         prov.generate("s", "u")
@@ -241,3 +250,20 @@ def test_gemini_provider_http_error_mapping(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(httpx, "Client", _TimeoutClient)
     with pytest.raises(LLMTimeoutError):
         prov.generate("s", "u")
+
+
+def test_placeholder_models_are_marked_not_configured(tmp_path: Path) -> None:
+    cfg = Settings(
+        data_dir=tmp_path / "data",
+        gemini_api_key="AIzaFakePlaceholderKeyForUnitTestOnly",
+        gemini_model="your-primary-gemini-model-id",
+        gemini_fallback_model="another_model_id_here",
+        gemini_fallback_model_2="",
+        llm_startup_check=False,
+    )
+    assert cfg.configured_gemini_models == []
+    assert cfg.llm_configured is False
+    provider = create_llm_provider(cfg)
+    assert provider.is_configured is False
+    snap = provider.status_snapshot()
+    assert all(m["state"] == "unconfigured" and m["status_label"] == "Not configured" for m in snap)

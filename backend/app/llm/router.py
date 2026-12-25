@@ -211,6 +211,8 @@ class RoutedLLMProvider(LLMProvider):
 
         for p in self.providers:
             if not p.is_configured:
+                if p.model:
+                    warnings.append(f"{p.model}: Not configured (placeholder or missing key)")
                 continue
             if p.model in seen_models:
                 warnings.append(
@@ -285,7 +287,29 @@ class RoutedLLMProvider(LLMProvider):
                         "role": st.role,
                         "model": st.model or "(not set)",
                         "state": display_state,
+                        "status_label": (
+                            "Not configured"
+                            if display_state == "unconfigured"
+                            else "Healthy"
+                            if display_state == "healthy"
+                            else "Cooling down"
+                            if display_state == "cooling_down"
+                            else "Failing"
+                        ),
                         "last_reason": st.last_reason or None,
+                        "message": (
+                            "Not configured"
+                            if display_state == "unconfigured"
+                            else LLMInvalidKeyError.user_message
+                            if st.last_reason == "INVALID_KEY"
+                            else LLMModelNotFoundError.user_message
+                            if st.last_reason == "MODEL_NOT_FOUND"
+                            else LLMRateLimitError.user_message
+                            if st.last_reason == "QUOTA_EXHAUSTED"
+                            else LLMTimeoutError.user_message
+                            if st.last_reason == "TIMEOUT"
+                            else None
+                        ),
                         "cooldown_seconds_remaining": cooldown_remaining,
                         "daily_remaining": max(0, st.daily_cap - st.daily_used),
                         "daily_cap": st.daily_cap,
