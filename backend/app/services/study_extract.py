@@ -150,7 +150,7 @@ def extract_study_document(
             pdf.close()
 
         avg = total_text / max(1, page_count)
-        if total_text < 30 or avg < 20:
+       if total_text == 0:
             raise StudyExtractionError(
                 "This looks like a scanned document, so we can't read its text. Try a text-based PDF, or paste the text.",
                 code="STUDY_SCANNED",
