@@ -27,6 +27,7 @@ class MockLLMProvider(LLMProvider):
     def __init__(self, responses: list[str | dict[str, Any] | Exception] | None = None) -> None:
         self.responses: list[str | dict[str, Any] | Exception] = list(responses or [])
         self.calls: list[tuple[str, str]] = []
+        self.image_calls: list[list[tuple[str, bytes]]] = []
 
     @property
     def is_configured(self) -> bool:
@@ -42,8 +43,10 @@ class MockLLMProvider(LLMProvider):
         *,
         json_mode: bool = True,
         temperature: float = 0.0,
+        images: list[tuple[str, bytes]] | None = None,
     ) -> LLMResponse:
         self.calls.append((system_prompt, user_prompt))
+        self.image_calls.append(list(images or []))
         if not self.responses:
             raise AssertionError("MockLLMProvider ran out of queued responses!")
         nxt = self.responses.pop(0)
@@ -61,6 +64,7 @@ def tmp_settings(tmp_path: Path) -> Settings:
         cors_origins="http://localhost:3000",
         rate_limit_requests_per_minute=100,
         daily_llm_call_cap_per_session=50,
+        demo_mode=False,
     )
 
 

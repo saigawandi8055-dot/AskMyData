@@ -324,6 +324,7 @@ class RoutedLLMProvider(LLMProvider):
         *,
         json_mode: bool = True,
         temperature: float = 0.0,
+        images: list[tuple[str, bytes]] | None = None,
     ) -> LLMResponse:
         candidates = self.active_providers
         if not candidates:
@@ -356,11 +357,16 @@ class RoutedLLMProvider(LLMProvider):
 
             attempted.append(provider.label)
             try:
+                call_kwargs: dict[str, Any] = {
+                    "json_mode": json_mode,
+                    "temperature": temperature,
+                }
+                if images:
+                    call_kwargs["images"] = images
                 resp = provider.generate(
                     system_prompt,
                     user_prompt,
-                    json_mode=json_mode,
-                    temperature=temperature,
+                    **call_kwargs,
                 )
                 resp.wait_seconds = total_wait
                 self._record_success(provider)

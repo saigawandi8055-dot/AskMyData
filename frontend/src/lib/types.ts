@@ -252,13 +252,19 @@ export interface StudyTabResult {
   mode: "study" | "work";
   tab: string;
   focus_on: string;
+  basic_mode?: boolean;
   data: {
     overview?: string;
+    diagram_mermaid?: string;
     sections?: { title: string; summary: string; sources: StudySourceCitation[] }[];
     items?: {
+      section_ref?: string;
+      title?: string;
       point?: string;
       term?: string;
+      topic?: string;
       definition?: string;
+      why_it_matters?: string;
       marks?: string;
       question?: string;
       model_answer?: string;
@@ -273,6 +279,33 @@ export interface StudyTabResult {
   llm_calls: number;
   cached?: boolean;
   progress_log: string[];
+  remaining_quota?: number;
+  daily_quota_cap?: number;
+}
+
+export interface StudyChatMessage {
+  id: string;
+  document_id?: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: StudySourceCitation[];
+  has_image?: boolean;
+  image_name?: string | null;
+  basic_mode?: boolean;
+  image_requires_gemini?: boolean;
+  created_at: string;
+}
+
+export interface StudyChatResponse {
+  id?: string;
+  user_message_id?: string;
+  answer: string;
+  citations: StudySourceCitation[];
+  basic_mode: boolean;
+  image_requires_gemini?: boolean;
+  llm_calls: number;
+  focus_on?: string;
+  image_name?: string | null;
   remaining_quota?: number;
   daily_quota_cap?: number;
 }

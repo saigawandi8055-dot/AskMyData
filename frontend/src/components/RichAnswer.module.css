@@ -1,0 +1,101 @@
+.richRoot {
+  font-size: 0.96875rem; /* 15.5px */
+  line-height: 1.68;
+  color: inherit;
+  word-break: break-word;
+}
+
+.richRoot > *:first-child {
+  margin-top: 0;
+}
+
+.richRoot > *:last-child {
+  margin-bottom: 0;
+}
+
+.richRoot h1,
+.richRoot h2 {
+  font-size: 1.125rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+  letter-spacing: -0.01em;
+}
+
+.richRoot h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.richRoot h4 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-top: 0.85rem;
+  margin-bottom: 0.35rem;
+}
+
+.richRoot p {
+  margin-top: 0.5rem;
+  margin-bottom: 0.65rem;
+}
+
+.richRoot ul,
+.richRoot ol {
+  margin-top: 0.4rem;
+  margin-bottom: 0.75rem;
+  padding-left: 1.35rem;
+}
+
+.richRoot ul {
+  list-style-type: disc;
+}
+
+.richRoot ol {
+  list-style-type: decimal;
+}
+
+.richRoot li {
+  margin-top: 0.3rem;
+  margin-bottom: 0.3rem;
+}
+
+.richRoot li > p {
+  margin-top: 0.2rem;
+  margin-bottom: 0.2rem;
+}
+
+.richRoot strong {
+  font-weight: 600;
+}
+
+.richRoot blockquote {
+  margin: 0.85rem 0;
+  padding: 0.65rem 1rem;
+  border-left: 3px solid var(--color-indigo);
+  background-color: var(--color-surface-muted);
+  border-radius: 0 0.75rem 0.75rem 0;
+  font-size: 0.925rem;
+}
+
+.richRoot hr {
+  margin: 1rem 0;
+  border-color: var(--color-border);
+}
+
+.mermaidContainer svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+
+.richRoot :global(.katex-display) {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5rem 0.25rem;
+  margin: 0.75rem 0;
+}

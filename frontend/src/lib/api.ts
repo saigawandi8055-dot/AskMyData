@@ -12,6 +12,8 @@ import type {
   QueryResponse,
   QuotaInfo,
   Relationship,
+  StudyChatMessage,
+  StudyChatResponse,
   StudyDocumentSummary,
   StudyGlossaryEntry,
   StudyTabResult,
@@ -190,4 +192,62 @@ export const api = {
     request<{ message: string }>(`/study/${docId}`, { method: "DELETE" }),
   studyExportUrl: (docId: string, mode: "study" | "work") =>
     `${API_BASE}/study/${docId}/export?mode=${mode}`,
+  listStudyChat: (docId: string) => request<StudyChatMessage[]>(`/study/${docId}/chat`),
+  clearStudyChat: (docId: string) =>
+    request<{ message: string }>(`/study/${docId}/chat`, { method: "DELETE" }),
+  chatStudyDoc: (
+    docId: string,
+    payload: {
+      message: string;
+      focusOn?: string;
+      history?: { role: string; content: string }[];
+      image?: File | null;
+      regenerate?: boolean;
+    }
+  ) => {
+    if (payload.image) {
+      const fd = new FormData();
+      fd.append("message", payload.message);
+      fd.append("focus_on", payload.focusOn || "");
+      fd.append("history_json", JSON.stringify(payload.history || []));
+      if (payload.regenerate) fd.append("regenerate", "true");
+      fd.append("image", payload.image);
+      return request<StudyChatResponse>(`/study/${docId}/chat`, { method: "POST", body: fd });
+    }
+    return request<StudyChatResponse>(`/study/${docId}/chat`, {
+      method: "POST",
+      body: JSON.stringify({
+        message: payload.message,
+        focus_on: payload.focusOn || "",
+        history: payload.history || [],
+        regenerate: Boolean(payload.regenerate),
+      }),
+    });
+  },
+  chatStudyStandalone: (payload: {
+    message: string;
+    focusOn?: string;
+    history?: { role: string; content: string }[];
+    image?: File | null;
+    regenerate?: boolean;
+  }) => {
+    if (payload.image) {
+      const fd = new FormData();
+      fd.append("message", payload.message);
+      fd.append("focus_on", payload.focusOn || "");
+      fd.append("history_json", JSON.stringify(payload.history || []));
+      if (payload.regenerate) fd.append("regenerate", "true");
+      fd.append("image", payload.image);
+      return request<StudyChatResponse>("/study/chat", { method: "POST", body: fd });
+    }
+    return request<StudyChatResponse>("/study/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message: payload.message,
+        focus_on: payload.focusOn || "",
+        history: payload.history || [],
+        regenerate: Boolean(payload.regenerate),
+      }),
+    });
+  },
 };

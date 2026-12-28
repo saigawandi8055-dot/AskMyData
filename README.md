@@ -32,9 +32,12 @@
 ### 1. Configure Environment
 ```powershell
 Copy-Item .env.example .env
-# Edit .env and set GEMINI_API_KEY, GEMINI_MODEL, GEMINI_FALLBACK_MODEL, and SESSION_SECRET
+# Edit this one root .env file. The backend reads it from any working directory.
+# Set GEMINI_API_KEY and GEMINI_MODEL to enable AI-generated answers.
 ```
 > **Finding valid Gemini model IDs**: Open [Google AI Studio](https://aistudio.google.com/), check the model selector or API docs for currently supported Gemini model IDs, and copy the exact model ID string into `GEMINI_MODEL` and `GEMINI_FALLBACK_MODEL`. Placeholder values (e.g. `your-...`, `another_...`, `..._id_...`) are automatically treated as **Not configured**.
+
+Study Corner still works without an AI key: it switches to **Basic mode**, which shows source-backed excerpts from uploaded notes. AI-generated explanations, summaries, and questions use the Gemini settings in this same `.env` file.
 
 ### 2. Test Your Gemini Key & Models
 ```powershell
@@ -92,6 +95,8 @@ docker compose up --build
 | `DAILY_CALL_CAP` | `100` | Per-session daily cap (counts successful AI calls only) |
 | `GOOGLE_CLIENT_ID` | *(empty)* | Optional Google OAuth client ID |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000/api/v1` | Backend API base URL for frontend |
+
+Edit the root `.env` for local settings. `.env.example` is only the clean template used to create it; `backend/.env` files are no longer used.
 
 ---
 

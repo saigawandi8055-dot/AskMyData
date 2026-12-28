@@ -47,6 +47,7 @@ from app.services.chart_selector import (
     generate_sanity_warnings,
     select_chart,
 )
+from app.services.data_explainer import build_data_explanation, is_concise_request
 from app.services.demo_answers import match_demo_answer
 from app.services.glossary import GlossaryService
 from app.services.metrics import MetricsService
@@ -234,11 +235,22 @@ class QueryPipeline:
             no_ai = plan_no_ai_answer(clean_q, tables, _rels)
             if no_ai is not None:
                 if no_ai.direct_columns is not None and no_ai.direct_rows is not None:
+                    rich_expl = build_data_explanation(
+                        question=clean_q,
+                        columns=no_ai.direct_columns,
+                        rows=no_ai.direct_rows,
+                        sql=None,
+                        base_explanation=no_ai.explanation,
+                        assumptions=no_ai.assumptions,
+                        applied_glossary=matched_glossary,
+                        tables=tables,
+                        answered_without_ai=True,
+                    )
                     resp = QueryResponse(
                         status="answer",
                         question=clean_q,
                         applied_glossary=matched_glossary,
-                        explanation=no_ai.explanation,
+                        explanation=rich_expl,
                         assumptions=no_ai.assumptions,
                         confidence=1.0,
                         confidence_label="High",
@@ -265,12 +277,24 @@ class QueryPipeline:
                                 progress_steps=self.settings.sql_progress_handler_steps,
                             )
                             chart = select_chart(exec_res.columns, exec_res.rows, clean_q, tables)
+                            rich_expl = build_data_explanation(
+                                question=clean_q,
+                                columns=exec_res.columns,
+                                rows=exec_res.rows,
+                                sql=validation.normalized_sql,
+                                base_explanation=no_ai.explanation,
+                                assumptions=no_ai.assumptions,
+                                applied_glossary=matched_glossary,
+                                tables=tables,
+                                truncated=exec_res.truncated,
+                                answered_without_ai=True,
+                            )
                             resp = QueryResponse(
                                 status="answer",
                                 question=clean_q,
                                 applied_glossary=matched_glossary,
                                 sql=validation.normalized_sql,
-                                explanation=no_ai.explanation,
+                                explanation=rich_expl,
                                 assumptions=no_ai.assumptions,
                                 confidence=1.0,
                                 confidence_label="High",
@@ -379,12 +403,24 @@ class QueryPipeline:
                         progress_steps=self.settings.sql_progress_handler_steps,
                     )
                     chart = select_chart(exec_res.columns, exec_res.rows, clean_q, tables)
+                    rich_expl = build_data_explanation(
+                        question=clean_q,
+                        columns=exec_res.columns,
+                        rows=exec_res.rows,
+                        sql=validation.normalized_sql,
+                        base_explanation=rule_plan.explanation,
+                        assumptions=rule_plan.assumptions,
+                        applied_glossary=matched_glossary,
+                        tables=tables,
+                        truncated=exec_res.truncated,
+                        answered_without_ai=True,
+                    )
                     resp = QueryResponse(
                         status="answer",
                         question=clean_q,
                         applied_glossary=matched_glossary,
                         sql=validation.normalized_sql,
-                        explanation=rule_plan.explanation,
+                        explanation=rich_expl,
                         assumptions=rule_plan.assumptions,
                         confidence=1.0,
                         confidence_label="High",
@@ -589,13 +625,25 @@ class QueryPipeline:
                         truncated=exec_res.truncated,
                         max_rows=self.settings.sql_max_rows,
                     )
+                    rich_expl = build_data_explanation(
+                        question=clean_q,
+                        columns=exec_res.columns,
+                        rows=exec_res.rows,
+                        sql=validation.normalized_sql,
+                        base_explanation=current_gen.explanation,
+                        assumptions=current_gen.assumptions,
+                        applied_glossary=matched_glossary,
+                        tables=tables,
+                        truncated=exec_res.truncated,
+                        answered_without_ai=False,
+                    )
                     self.quota.consume(session_id, llm_calls)
                     resp = QueryResponse(
                         status="answer",
                         question=clean_q,
                         applied_glossary=matched_glossary,
                         sql=validation.normalized_sql,
-                        explanation=current_gen.explanation,
+                        explanation=rich_expl,
                         assumptions=current_gen.assumptions,
                         confidence=current_gen.confidence,
                         confidence_label=confidence_to_label(current_gen.confidence),
@@ -763,7 +811,14 @@ class QueryPipeline:
         resolved_choices: list[dict[str, Any]] | None = None,
     ) -> tuple[SqlGenerationResult | None, int, tuple[str, str] | None]:
         calls = 0
-        user_prompt = build_sql_user_prompt(question, schema_context, glossary, few_shot, resolved_choices)
+        user_prompt = build_sql_user_prompt(
+            question,
+            schema_context,
+            glossary,
+            few_shot,
+            resolved_choices,
+            concise=is_concise_request(question),
+        )
         for attempt in range(2):
             calls += 1
             try:

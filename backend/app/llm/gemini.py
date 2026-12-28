@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import time
@@ -103,6 +104,7 @@ class GeminiProvider(LLMProvider):
         *,
         json_mode: bool = True,
         temperature: float = 0.0,
+        images: list[tuple[str, bytes]] | None = None,
         max_retries_override: int | None = None,
         timeout_override: float | None = None,
     ) -> LLMResponse:
@@ -116,9 +118,21 @@ class GeminiProvider(LLMProvider):
         if json_mode:
             generation_config["responseMimeType"] = "application/json"
 
+        user_parts: list[dict[str, Any]] = [{"text": user_prompt}]
+        if images:
+            for mime_type, raw_bytes in images:
+                user_parts.append(
+                    {
+                        "inline_data": {
+                            "mime_type": mime_type,
+                            "data": base64.b64encode(raw_bytes).decode("ascii"),
+                        }
+                    }
+                )
+
         payload: dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "contents": [{"role": "user", "parts": user_parts}],
             "generationConfig": generation_config,
         }
         headers = {

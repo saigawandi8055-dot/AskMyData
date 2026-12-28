@@ -19,6 +19,7 @@ import { formatCellValue, humanizeColumn, isNumericColumn, rowsToTsv } from "@/l
 import type { QueryResponse } from "@/lib/types";
 import { ChartView } from "./ChartView";
 import { InfoTooltip } from "./InfoTooltip";
+import { RichAnswer } from "./RichAnswer";
 
 interface ResultCardProps {
   datasetId: string;
@@ -103,9 +104,10 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
       {/* 1. Answer first + confidence badge */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1.5 flex-1 min-w-[200px]">
-          <p className="text-base leading-relaxed font-medium text-ink max-w-[72ch]">
-            {result.explanation || "Here are the results for your question."}
-          </p>
+          <RichAnswer
+            content={result.explanation || "Here are the results for your question."}
+            className="text-ink max-w-[72ch]"
+          />
           {result.applied_glossary.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-textMuted">

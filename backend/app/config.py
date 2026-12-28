@@ -33,7 +33,9 @@ def is_placeholder_value(val: str) -> bool:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        # Keep all app settings in the repository-root .env, regardless of the
+        # directory used to start the backend.
+        env_file=Path(__file__).resolve().parents[2] / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
