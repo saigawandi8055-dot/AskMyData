@@ -1,4 +1,4 @@
-"""Tests for Phase 2: no-AI answers without an API key, caching, cap counting, and providers/status."""
+﻿"""Tests for Phase 2: no-AI answers without an API key, caching, cap counting, and providers/status."""
 
 from __future__ import annotations
 
@@ -193,6 +193,7 @@ def test_providers_status_endpoint_exposes_no_secrets(tmp_path: Path) -> None:
         gemini_api_key="super-secret-do-not-expose",
         gemini_model="gemini-test-a",
         gemini_fallback_model="gemini-test-b",
+        gemini_fallback_model_2="",
         llm_startup_check=False,
     )
     app = create_app(settings=cfg)
@@ -204,3 +205,4 @@ def test_providers_status_endpoint_exposes_no_secrets(tmp_path: Path) -> None:
         assert body["configured"] is True
         assert len(body["models"]) == 2
         assert "super-secret-do-not-expose" not in res.text
+

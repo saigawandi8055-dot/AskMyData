@@ -10,15 +10,15 @@ import pytest
 
 from app.config import Settings
 from app.llm.base import (
-    LLMError,
     LLMAccessDeniedError,
-    LLMServiceUnavailableError,
-    LLMRequestRejectedError,
+    LLMError,
     LLMInvalidKeyError,
     LLMModelNotFoundError,
     LLMProvider,
     LLMRateLimitError,
+    LLMRequestRejectedError,
     LLMResponse,
+    LLMServiceUnavailableError,
     LLMTimeoutError,
 )
 from app.llm.factory import create_llm_provider
@@ -354,6 +354,7 @@ def test_manual_reconnect_respects_cooldown_and_local_cap():
 
 def test_reconnect_endpoint_and_read_only_status(tmp_settings):
     from fastapi.testclient import TestClient
+
     from app.main import create_app
 
     p = _StubGemini("primary", "main", [LLMResponse(text="OK", model="main", provider="gemini")])

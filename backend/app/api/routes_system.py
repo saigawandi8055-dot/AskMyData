@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import AppContainer, SessionContext, enforce_rate_limit, get_container, get_session
+from app.api.deps import (
+    AppContainer,
+    SessionContext,
+    enforce_rate_limit,
+    get_container,
+    get_session,
+)
 from app.llm.router import RoutedLLMProvider
 from app.models.schemas import MetricsSnapshot, QuotaInfo
 
