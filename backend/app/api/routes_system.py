@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import AppContainer, SessionContext, get_container, get_session
+from app.api.deps import (
+    AppContainer,
+    SessionContext,
+    enforce_rate_limit,
+    get_container,
+    get_session,
+)
 from app.llm.router import RoutedLLMProvider
 from app.models.schemas import MetricsSnapshot, QuotaInfo
 
@@ -49,6 +55,18 @@ def providers_status(container: AppContainer = Depends(get_container)) -> dict:
         "models": models,
         "estimated_queue_wait_seconds": queue_wait,
     }
+
+
+@router.post("/providers/reconnect")
+def reconnect_providers(
+    _session: SessionContext = Depends(enforce_rate_limit),
+    container: AppContainer = Depends(get_container),
+) -> dict:
+    """Check at most one eligible model; shared cooldown and quota limits still apply."""
+    message = "This provider does not support a connection check."
+    if isinstance(container.llm, RoutedLLMProvider):
+        message = container.llm.recover(manual=True)
+    return {"message": message, **providers_status(container)}
 
 
 @router.get("/metrics", response_model=MetricsSnapshot)

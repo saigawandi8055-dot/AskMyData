@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import pdfplumber
+from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
 
 from app.services.ingest import dedupe_names, to_snake_case
 
@@ -87,7 +88,7 @@ def extract_pdf_tables_preview(
         pdf = pdfplumber.open(io.BytesIO(content))
     except Exception as exc:
         msg = str(exc).lower()
-        if "password" in msg or "encrypt" in msg:
+        if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in msg or "encrypt" in msg:
             raise PdfExtractionError(
                 "This PDF is password-protected. Please remove the password and upload it again.",
                 code="PDF_PASSWORD_PROTECTED",
@@ -138,7 +139,7 @@ def extract_pdf_tables_preview(
         raise
     except Exception as exc:
         msg = str(exc).lower()
-        if "password" in msg or "encrypt" in msg:
+        if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in msg or "encrypt" in msg:
             raise PdfExtractionError(
                 "This PDF is password-protected. Please remove the password and upload it again.",
                 code="PDF_PASSWORD_PROTECTED",
@@ -148,8 +149,7 @@ def extract_pdf_tables_preview(
         pdf.close()
 
     # Detect scanned / image-only PDFs (very little or no extractable text)
-    avg_chars = total_text_chars / max(1, page_count)
-    if (total_text_chars < 30 or avg_chars < 20) and not raw_tables:
+    if total_text_chars == 0 and not raw_tables:
         raise PdfExtractionError(
             "This PDF looks scanned, so we can't read its tables. Try a text-based PDF, or upload CSV or Excel.",
             code="PDF_SCANNED",
@@ -164,15 +164,15 @@ def extract_pdf_tables_preview(
     # Merge tables continuing across consecutive pages when column count and headers match
     merged_tables: list[DetectedPdfTable] = []
     merge_notes: list[str] = []
-    for tbl in raw_tables:
+    for detected in raw_tables:
         if (
             merged_tables
-            and tbl.page_number == merged_tables[-1].page_end + 1
-            and _headers_match(merged_tables[-1].columns, tbl.columns)
+            and detected.page_number == merged_tables[-1].page_end + 1
+            and _headers_match(merged_tables[-1].columns, detected.columns)
         ):
             prev = merged_tables[-1]
-            prev.rows.extend(tbl.rows[1:])  # Skip repeated header row
-            prev.page_end = tbl.page_end
+            prev.rows.extend(detected.rows[1:])  # Skip repeated header row
+            prev.page_end = detected.page_end
             prev.merged = True
             prev.row_count = len(prev.rows)
             merge_notes.append(
@@ -180,7 +180,7 @@ def extract_pdf_tables_preview(
                 f"({len(prev.columns)} matching columns)."
             )
         else:
-            merged_tables.append(tbl)
+            merged_tables.append(detected)
 
     return PdfPreviewResult(
         filename=filename,

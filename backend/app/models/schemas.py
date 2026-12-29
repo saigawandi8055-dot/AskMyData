@@ -135,6 +135,7 @@ class GlossaryUpdateRequest(BaseModel):
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=1000)
+    previous_history_id: str | None = Field(default=None, max_length=64)
 
 
 class ClarifySelection(BaseModel):
@@ -183,6 +184,7 @@ class QueryResponse(BaseModel):
     answered_without_ai: bool = False
     demo_answer: bool = False
     queue_wait_seconds: int = 0
+    history_feedback: Literal["correct", "wrong"] | None = None
     # Failure/unanswerable/blocked message
     message: str | None = None
     error_code: str | None = None

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pdfplumber
 from docx import Document as DocxDocument
+from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
 from pptx import Presentation
 
 
@@ -53,7 +54,11 @@ def _apply_caps(
     truncated = False
     reasons: list[str] = []
 
+    seen_refs: set[str] = set()
     for idx, ch in enumerate(chunks, start=1):
+        if ch.ref.casefold() in seen_refs:
+            ch = StudyChunk(f"{ch.ref} ({idx})", ch.page_number, ch.title, ch.text)
+        seen_refs.add(ch.ref.casefold())
         if idx > max_pages:
             truncated = True
             reasons.append(f"capped at {max_pages} pages/sections (document had {total_units})")
@@ -122,7 +127,7 @@ def extract_study_document(
         try:
             pdf = pdfplumber.open(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -131,16 +136,16 @@ def extract_study_document(
 
         chunks: list[StudyChunk] = []
         total_text = 0
-        page_count = 0
         try:
-            page_count = len(pdf.pages)
             for idx, page in enumerate(pdf.pages, start=1):
                 txt = (page.extract_text() or "").strip()
                 total_text += len(txt)
                 if txt:
-                    chunks.append(StudyChunk(ref=f"Page {idx}", page_number=idx, title=f"Page {idx}", text=txt))
+                    first = txt.splitlines()[0].strip()
+                    title = first if 4 <= len(first) <= 100 and not first.isdigit() else f"Page {idx}"
+                    chunks.append(StudyChunk(ref=f"Page {idx}", page_number=idx, title=title, text=txt))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -149,8 +154,8 @@ def extract_study_document(
         finally:
             pdf.close()
 
-        avg = total_text / max(1, page_count)
-       if total_text == 0:
+        # Only treat the PDF as scanned when no text at all could be read.
+        if total_text == 0:
             raise StudyExtractionError(
                 "This looks like a scanned document, so we can't read its text. Try a text-based PDF, or paste the text.",
                 code="STUDY_SCANNED",
@@ -161,7 +166,7 @@ def extract_study_document(
         try:
             prs = Presentation(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -195,7 +200,7 @@ def extract_study_document(
         try:
             doc = DocxDocument(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -262,6 +267,56 @@ def extract_study_document(
         f"Unsupported file type '{ext}'. Upload PDF, PPTX, DOCX, TXT, or MD.",
         code="STUDY_UNSUPPORTED",
     )
+
+
+ALLOWED_STUDY_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+ALLOWED_STUDY_IMAGE_MIMES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
+
+
+def validate_study_image(
+    filename: str,
+    content_type: str | None,
+    content: bytes,
+    *,
+    max_size_bytes: int = 10 * 1024 * 1024,
+) -> tuple[str, bytes]:
+    """Validate an uploaded image (PNG, JPG, WEBP) by size, extension/MIME, and magic bytes."""
+    if not content:
+        raise StudyExtractionError("Attached image is empty.", code="STUDY_IMAGE_EMPTY")
+    if len(content) > max_size_bytes:
+        limit_mb = max_size_bytes / (1024 * 1024)
+        raise StudyExtractionError(
+            f"Image '{filename}' exceeds the maximum allowed size of {limit_mb:.0f} MB.",
+            code="STUDY_IMAGE_TOO_LARGE",
+        )
+
+    ext = Path(filename or "").suffix.lower()
+    mime_low = (content_type or "").split(";")[0].strip().lower()
+    if ext and ext not in ALLOWED_STUDY_IMAGE_EXTENSIONS:
+        raise StudyExtractionError(
+            f"Unsupported image type '{ext}'. Upload PNG, JPG, or WEBP.",
+            code="STUDY_UNSUPPORTED_IMAGE",
+        )
+    if mime_low and mime_low not in ALLOWED_STUDY_IMAGE_MIMES and mime_low != "application/octet-stream":
+        raise StudyExtractionError(
+            f"Unsupported image MIME type '{mime_low}'. Upload PNG, JPG, or WEBP.",
+            code="STUDY_UNSUPPORTED_IMAGE",
+        )
+
+    detected_mime: str | None = None
+    if content[:8] == b"\x89PNG\r\n\x1a\n":
+        detected_mime = "image/png"
+    elif content[:3] == b"\xff\xd8\xff":
+        detected_mime = "image/jpeg"
+    elif len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        detected_mime = "image/webp"
+
+    if detected_mime is None:
+        raise StudyExtractionError(
+            "Invalid or corrupted image file. Please upload a valid PNG, JPG, or WEBP image.",
+            code="STUDY_INVALID_IMAGE",
+        )
+    return detected_mime, content
 
 
 def split_plain_text_into_chunks(text: str, chars_per_section: int = 3000) -> list[StudyChunk]:

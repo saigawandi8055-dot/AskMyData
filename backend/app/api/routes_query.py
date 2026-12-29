@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -36,7 +37,55 @@ def ask_question(
     container: AppContainer = Depends(get_container),
 ) -> QueryResponse:
     dataset_row = get_owned_dataset(dataset_id, session, container)
-    return container.pipeline.ask(dataset_row, session.session_id, body.question)
+    # An explicit request for the result is a read of the last completed answer,
+    # not a new query. Never use an answer from another dataset.
+    normalized = re.sub(r"[?.!]+$", "", body.question.strip().lower()).strip()
+    if normalized in {
+        "result", "results", "the result", "what is the result", "what are the results",
+        "show the result", "show me the result", "show results", "show me the results",
+        "explain the result", "explain this result", "explain that result",
+        "what does this mean", "what does the result mean",
+    }:
+        if body.previous_history_id:
+            previous = container.db.fetch_one(
+                "SELECT * FROM query_history WHERE id = ? AND dataset_id = ? AND status = 'answer'",
+                (body.previous_history_id, dataset_id),
+            )
+            if not previous:
+                raise HTTPException(status_code=404, detail="Previous answer not found in this dataset.")
+        else:
+            previous = container.db.fetch_one(
+                """SELECT * FROM query_history WHERE dataset_id = ? AND status = 'answer'
+                   ORDER BY created_at DESC, rowid DESC LIMIT 1""",
+                (dataset_id,),
+            )
+        quota = container.quota.get_quota(session.session_id)
+        if not previous:
+            return QueryResponse(
+                question=body.question, status="unanswerable",
+                message="Ask a question about your dataset first. I can then show or explain the result.",
+                remaining_quota=quota.remaining, daily_quota_cap=quota.cap,
+            )
+        result = _restore_answer(previous)
+        return result.model_copy(update={
+            "question": body.question,
+            "cached": True,
+            "llm_calls": 0,
+            "repair_attempts": 0,
+            "message": f"Showing the previous answer to: {previous['question']}. No new SQL or AI request was run.",
+            "remaining_quota": quota.remaining,
+            "daily_quota_cap": quota.cap,
+        })
+    context = None
+    if body.previous_history_id:
+        prior = container.db.fetch_one(
+            "SELECT question, sql FROM query_history WHERE id = ? AND dataset_id = ? AND status = 'answer'",
+            (body.previous_history_id, dataset_id),
+        )
+        if not prior or not prior["sql"]:
+            raise HTTPException(status_code=404, detail="Previous query not found in this dataset.")
+        context = json.dumps({"previous_question": prior["question"][:1000], "previous_sql": prior["sql"][:3000]})
+    return container.pipeline.ask(dataset_row, session.session_id, body.question, previous_context=context)
 
 
 @router.post("/clarify", response_model=QueryResponse)
@@ -99,6 +148,39 @@ def get_history(
             )
         )
     return items
+
+
+@router.get("/conversation", response_model=list[QueryResponse])
+def get_conversation(
+    dataset_id: str,
+    session: SessionContext = Depends(get_session),
+    container: AppContainer = Depends(get_container),
+) -> list[QueryResponse]:
+    """Restore completed results without re-running SQL or consuming model quota."""
+    get_owned_dataset(dataset_id, session, container)
+    rows = container.db.fetch_all(
+        """
+        SELECT * FROM query_history WHERE dataset_id = ? AND status != 'clarification'
+        ORDER BY created_at DESC, rowid DESC LIMIT 30
+        """, (dataset_id,),
+    )
+    return [_restore_answer(r) for r in reversed(rows)]
+
+
+def _restore_answer(r: dict) -> QueryResponse:
+    return QueryResponse(
+        history_id=r["id"], question=r["question"], status=r["status"],
+        sql=r["sql"], explanation=r["explanation"], assumptions=json.loads(r["assumptions_json"]),
+        confidence=r["confidence"], confidence_label=r["confidence_label"],
+        columns=json.loads(r["columns_json"]), rows=json.loads(r["rows_json"]),
+        row_count=r["row_count"], truncated=bool(r["truncated"]),
+        execution_time_ms=r["execution_time_ms"],
+        chart=json.loads(r["chart_json"]) if r["chart_json"] else None,
+        warnings=json.loads(r["warnings_json"]), applied_glossary=json.loads(r["applied_glossary_json"]),
+        repair_attempts=r["repair_attempts"], llm_calls=r["llm_calls"], cached=bool(r["cached"]),
+        answered_without_ai=bool(r["answered_without_ai"]), demo_answer=bool(r["demo_answer"]),
+        history_feedback=r["feedback"], message=r["message"],
+    )
 
 
 @router.post("/feedback", response_model=FeedbackResponse)

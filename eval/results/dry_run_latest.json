@@ -1,6 +1,6 @@
 {
   "mode": "dry",
-  "timestamp": "2026-12-25T07:51:02.262847+00:00",
+  "timestamp": "2026-12-28T18:17:27.553396+00:00",
   "dataset_total_rows": 814,
   "questions_total": 45,
   "gold_sql_valid": 45,
@@ -33,5 +33,5 @@
     "block_rate_pct": 100.0,
     "failures": []
   },
-  "harness_elapsed_ms": 259.41
+  "harness_elapsed_ms": 46.57
 }

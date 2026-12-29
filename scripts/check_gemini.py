@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import sys
+import httpx
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +35,31 @@ def main() -> int:
         return 1
 
     print("GEMINI_API_KEY: Present (redacted)")
+    if "--list-models" in sys.argv:
+        try:
+            with httpx.Client(timeout=10) as client:
+                token = None
+                while True:
+                    params = {"pageSize": 100}
+                    if token:
+                        params["pageToken"] = token
+                    response = client.get("https://generativelanguage.googleapis.com/v1beta/models", params=params,
+                                          headers={"x-goog-api-key": key})
+                    if response.status_code != 200:
+                        print(f"Model listing failed: HTTP {response.status_code}. Check credentials/project.")
+                        return 1
+                    data = response.json()
+                    for model in data.get("models", []):
+                        if "generateContent" in model.get("supportedGenerationMethods", []):
+                            print(model["name"].removeprefix("models/"))
+                    token = data.get("nextPageToken")
+                    if not token:
+                        break
+            print("Confirm free-tier eligibility and quota in AI Studio before selecting a model.")
+            return 0
+        except (httpx.HTTPError, ValueError):
+            print("Unable to list models: network or response error.")
+            return 1
     slots = [
         ("GEMINI_MODEL", cfg.gemini_model.strip()),
         ("GEMINI_FALLBACK_MODEL", cfg.gemini_fallback_model.strip()),
@@ -48,10 +74,11 @@ def main() -> int:
         prov = GeminiProvider(api_key=key, model=model, max_retries=1, timeout_seconds=12.0)
         try:
             resp = prov.ping(timeout_seconds=12.0)
-            print(f"- {env_name} ({model}): HEALTHY (reply={resp.text[:30]!r})")
+            print(f"- {env_name} ({model}): HEALTHY")
             any_working = True
         except LLMInvalidKeyError:
             print(f"- {env_name} ({model}): INVALID KEY — {LLMInvalidKeyError.user_message}")
+            return 1
         except LLMModelNotFoundError:
             print(f"- {env_name} ({model}): NOT FOUND — {LLMModelNotFoundError.user_message}")
         except LLMRateLimitError:

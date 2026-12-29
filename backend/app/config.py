@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import warnings
 from functools import lru_cache
 from pathlib import Path
 
@@ -33,11 +34,27 @@ def is_placeholder_value(val: str) -> bool:
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        # Keep all app settings in the repository-root .env, regardless of the
+        # directory used to start the backend.
+        env_file=Path(__file__).resolve().parents[2] / ".env",
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
     )
+
+    def __init__(self, **values):
+        # Root is canonical. Existing backend-only setups remain usable; never
+        # combine two files and silently mix credentials/models.
+        if "_env_file" not in values:
+            root = Path(__file__).resolve().parents[2] / ".env"
+            legacy = root.parent / "backend" / ".env"
+            if root.exists() and legacy.exists():
+                warnings.warn("Both root and backend .env exist; using root only.", RuntimeWarning, stacklevel=2)
+            elif not root.exists() and legacy.exists():
+                warnings.warn("Using legacy backend/.env; move it to the project root when convenient.", RuntimeWarning, stacklevel=2)
+                root = legacy
+            values["_env_file"] = root
+        super().__init__(**values)
 
     # App
     app_name: str = "AskMyData"
@@ -62,11 +79,12 @@ class Settings(BaseSettings):
     gemini_fallback_model: str = ""
     gemini_fallback_model_2: str = ""
     gemini_max_retries: int = 3
-    gemini_timeout_seconds: float = 30.0
-    llm_startup_check: bool = True
+    gemini_timeout_seconds: float = 18.0
+    llm_startup_check: bool = False
+    llm_auto_recovery: bool = True
     llm_circuit_failure_threshold: int = 2
     llm_circuit_cooldown_seconds: float = 60.0
-    llm_queue_max_wait_seconds: float = 20.0
+    llm_queue_max_wait_seconds: float = 0.0
     llm_rpm_per_model: int = 15
     llm_daily_quota_per_model: int = 100
     llm_prompt_max_chars: int = 12_000

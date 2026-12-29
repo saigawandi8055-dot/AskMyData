@@ -12,9 +12,12 @@ import type {
   QueryResponse,
   QuotaInfo,
   Relationship,
+  StudyChatMessage,
+  StudyChatResponse,
   StudyDocumentSummary,
   StudyGlossaryEntry,
   StudyTabResult,
+  TablePreview,
   UserProfile,
   WrongFeedbackItem,
 } from "./types";
@@ -58,7 +61,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   baseUrl: API_BASE,
   health: () => request<HealthInfo>("/health"),
-  providersStatus: () => request<ProvidersStatusResponse>("/providers/status"),
+  providersStatus: (signal?: AbortSignal) => request<ProvidersStatusResponse>("/providers/status", { signal }),
+  reconnectAI: (signal?: AbortSignal) => request<ProvidersStatusResponse & { message: string }>("/providers/reconnect", { method: "POST", signal }),
   metrics: () => request<MetricsSnapshot>("/metrics"),
   quota: () => request<QuotaInfo>("/quota"),
   wrongFeedback: (datasetId?: string) =>
@@ -111,15 +115,17 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ relationships }),
     }),
+  previewTable: (id: string, table: string, signal?: AbortSignal) => request<TablePreview>(`/datasets/${id}/preview?table=${encodeURIComponent(table)}`, { signal }),
   getQuality: (id: string) => request<DataQualitySummary>(`/datasets/${id}/quality`),
   deleteDataset: (id: string) =>
     request<{ message: string }>(`/datasets/${id}`, { method: "DELETE" }),
 
   // Query pipeline
-  ask: (id: string, question: string) =>
+  ask: (id: string, question: string, previousHistoryId?: string, signal?: AbortSignal) =>
     request<QueryResponse>(`/datasets/${id}/ask`, {
       method: "POST",
-      body: JSON.stringify({ question }),
+      body: JSON.stringify({ question, previous_history_id: previousHistoryId }),
+      signal,
     }),
   clarify: (
     id: string,
@@ -130,6 +136,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ pending_id: pendingId, selections }),
     }),
+  conversation: (id: string) => request<QueryResponse[]>(`/datasets/${id}/conversation`),
   history: (id: string) => request<HistoryItem[]>(`/datasets/${id}/history`),
   feedback: (id: string, historyId: string, verdict: "correct" | "wrong", note = "") =>
     request<{ id: string; verified_saved: boolean }>(`/datasets/${id}/feedback`, {
@@ -190,4 +197,66 @@ export const api = {
     request<{ message: string }>(`/study/${docId}`, { method: "DELETE" }),
   studyExportUrl: (docId: string, mode: "study" | "work") =>
     `${API_BASE}/study/${docId}/export?mode=${mode}`,
+  listStudyChat: (docId: string) => request<StudyChatMessage[]>(`/study/${docId}/chat`),
+  clearStudyChat: (docId: string) =>
+    request<{ message: string }>(`/study/${docId}/chat`, { method: "DELETE" }),
+  chatStudyDoc: (
+    docId: string,
+    payload: {
+      message: string;
+      focusOn?: string;
+      history?: { role: string; content: string }[];
+      image?: File | null;
+      regenerate?: boolean;
+      signal?: AbortSignal;
+    }
+  ) => {
+    if (payload.image) {
+      const fd = new FormData();
+      fd.append("message", payload.message);
+      fd.append("focus_on", payload.focusOn || "");
+      fd.append("history_json", JSON.stringify(payload.history || []));
+      if (payload.regenerate) fd.append("regenerate", "true");
+      fd.append("image", payload.image);
+      return request<StudyChatResponse>(`/study/${docId}/chat`, { method: "POST", body: fd, signal: payload.signal });
+    }
+    return request<StudyChatResponse>(`/study/${docId}/chat`, {
+      method: "POST",
+      signal: payload.signal,
+      body: JSON.stringify({
+        message: payload.message,
+        focus_on: payload.focusOn || "",
+        history: payload.history || [],
+        regenerate: Boolean(payload.regenerate),
+      }),
+    });
+  },
+  chatStudyStandalone: (payload: {
+    message: string;
+    focusOn?: string;
+    history?: { role: string; content: string }[];
+    image?: File | null;
+    regenerate?: boolean;
+      signal?: AbortSignal;
+  }) => {
+    if (payload.image) {
+      const fd = new FormData();
+      fd.append("message", payload.message);
+      fd.append("focus_on", payload.focusOn || "");
+      fd.append("history_json", JSON.stringify(payload.history || []));
+      if (payload.regenerate) fd.append("regenerate", "true");
+      fd.append("image", payload.image);
+      return request<StudyChatResponse>("/study/chat", { method: "POST", body: fd, signal: payload.signal });
+    }
+    return request<StudyChatResponse>("/study/chat", {
+      method: "POST",
+      signal: payload.signal,
+      body: JSON.stringify({
+        message: payload.message,
+        focus_on: payload.focusOn || "",
+        history: payload.history || [],
+        regenerate: Boolean(payload.regenerate),
+      }),
+    });
+  },
 };

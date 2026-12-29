@@ -1,4 +1,4 @@
-const CURRENCY_HINT = /(revenue|amount|price|cost|sales|spend|profit|total_usd|budget|payment|salary|fee|balance|value|ltv|aov)/i;
+const CURRENCY_HINT = /(?:^|_)(usd|eur|gbp|inr|jpy|cad|aud)(?:_|$)/i;
 
 export function humanizeColumn(col: string): string {
   return col
@@ -33,7 +33,7 @@ export function formatCellValue(col: string, value: unknown): string {
     if (isCurrencyColumn(col)) {
       return new Intl.NumberFormat("en-US", {
         style: "currency",
-        currency: "USD",
+        currency: (col.match(CURRENCY_HINT)?.[1] || "USD").toUpperCase(),
         minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
         maximumFractionDigits: 2,
       }).format(value);

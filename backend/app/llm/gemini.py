@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import re
 import secrets
 import time
@@ -11,14 +12,16 @@ import httpx
 
 from app.config import is_placeholder_value
 from app.llm.base import (
-    LLMAuthOrBillingError,
+    LLMAccessDeniedError,
     LLMError,
     LLMInvalidKeyError,
     LLMModelNotFoundError,
     LLMNotConfiguredError,
     LLMProvider,
     LLMRateLimitError,
+    LLMRequestRejectedError,
     LLMResponse,
+    LLMServiceUnavailableError,
     LLMTimeoutError,
 )
 from app.logging_config import get_logger
@@ -51,7 +54,7 @@ def _is_daily_quota_error(resp: httpx.Response) -> bool:
     text = (resp.text or "").lower()
     return any(
         hint in text
-        for hint in ("perday", "per day", "daily", "requestsperday", "quota exceeded for metric")
+        for hint in ("perday", "per day", "daily", "requestsperday", "per_day")
     )
 
 
@@ -61,6 +64,8 @@ def _is_invalid_key_body(resp: httpx.Response) -> bool:
         "api_key_invalid" in text
         or "api key not valid" in text
         or "access_token_type_unsupported" in text
+        or "api key was reported as leaked" in text
+        or "api key has expired" in text
     )
 
 
@@ -103,6 +108,7 @@ class GeminiProvider(LLMProvider):
         *,
         json_mode: bool = True,
         temperature: float = 0.0,
+        images: list[tuple[str, bytes]] | None = None,
         max_retries_override: int | None = None,
         timeout_override: float | None = None,
     ) -> LLMResponse:
@@ -116,9 +122,21 @@ class GeminiProvider(LLMProvider):
         if json_mode:
             generation_config["responseMimeType"] = "application/json"
 
+        user_parts: list[dict[str, Any]] = [{"text": user_prompt}]
+        if images:
+            for mime_type, raw_bytes in images:
+                user_parts.append(
+                    {
+                        "inline_data": {
+                            "mime_type": mime_type,
+                            "data": base64.b64encode(raw_bytes).decode("ascii"),
+                        }
+                    }
+                )
+
         payload: dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
-            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "contents": [{"role": "user", "parts": user_parts}],
             "generationConfig": generation_config,
         }
         headers = {
@@ -155,14 +173,14 @@ class GeminiProvider(LLMProvider):
                     continue
                 raise LLMError(f"The AI is not responding ({self.model}).") from exc
 
-            if resp.status_code in {401, 402, 403}:
-                raise LLMAuthOrBillingError(
+            if resp.status_code == 401 or (resp.status_code in {400, 403} and _is_invalid_key_body(resp)):
+                raise LLMInvalidKeyError(
                     LLMInvalidKeyError.user_message,
                     status_code=resp.status_code,
                 )
 
-            if resp.status_code == 400 and _is_invalid_key_body(resp):
-                raise LLMInvalidKeyError(LLMInvalidKeyError.user_message, status_code=400)
+            if resp.status_code in {402, 403}:
+                raise LLMAccessDeniedError(LLMAccessDeniedError.user_message)
 
             if resp.status_code == 404:
                 raise LLMModelNotFoundError(
@@ -203,17 +221,22 @@ class GeminiProvider(LLMProvider):
                 if attempt < retries:
                     time.sleep(self._backoff_delay(attempt))
                     continue
-                raise LLMError(f"The AI is not responding (HTTP {resp.status_code} on {self.model}).")
+                raise LLMServiceUnavailableError(f"The AI is not responding (HTTP {resp.status_code} on {self.model}).")
 
             if resp.status_code >= 400:
-                raise LLMError(f"Gemini rejected the request (HTTP {resp.status_code}).")
+                raise LLMRequestRejectedError(f"Gemini rejected the request (HTTP {resp.status_code}).")
 
-            data = resp.json()
+            try:
+                data = resp.json()
+            except ValueError as exc:
+                raise LLMError("Gemini returned invalid JSON.") from exc
             candidates = data.get("candidates") or []
             if not candidates:
-                raise LLMError("Gemini returned no candidates.")
+                raise LLMRequestRejectedError("Gemini returned no candidates.")
             parts = (candidates[0].get("content") or {}).get("parts") or []
-            text = "".join(p.get("text", "") for p in parts).strip()
+            text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+            if not text or candidates[0].get("finishReason") in {"MAX_TOKENS", "SAFETY", "RECITATION"}:
+                raise LLMRequestRejectedError("Gemini returned an empty or incomplete answer.")
             usage = data.get("usageMetadata") or {}
             return LLMResponse(
                 text=text,

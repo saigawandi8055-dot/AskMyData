@@ -199,13 +199,15 @@ def test_study_generate_json_retry_citation_filtering_cache_and_cap(
     assert cached["llm_calls"] == 0
     assert client.get("/api/v1/quota").json()["used_today"] == used_after_gen
 
-    # Failed LLM call does not increment quota
+    # Failed LLM call falls back cleanly to Basic mode and does not increment quota
     mock_llm.queue(LLMTimeoutError("The AI is not responding."))
     fail = client.post(
         f"/api/v1/study/{doc_id}/generate",
         json={"mode": "work", "tab": "key_decisions"},
     )
-    assert fail.status_code == 502
+    assert fail.status_code == 200
+    assert fail.json()["basic_mode"] is True
+    assert fail.json()["llm_calls"] == 0
     assert client.get("/api/v1/quota").json()["used_today"] == used_after_gen
 
     # Markdown export works
@@ -252,8 +254,11 @@ def test_study_corner_works_without_api_key_for_extraction_and_sections(tmp_path
             f"/api/v1/study/{doc['id']}/generate",
             json={"mode": "study", "tab": "summary"},
         )
-        assert gen.status_code == 503
-        assert "extracted pages" in gen.json()["detail"].lower()
+        assert gen.status_code == 200
+        gbody = gen.json()
+        assert gbody["basic_mode"] is True
+        assert gbody["llm_calls"] == 0
+        assert "photosynthesis" in gbody["data"]["sections"][0]["summary"].lower()
 
         # Extracted document & sections remain browsable
         fetched = tc.get(f"/api/v1/study/{doc['id']}").json()

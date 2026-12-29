@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 
 from app.api.deps import AppContainer, SessionContext, get_container, get_owned_dataset, get_session
 from app.db.app_db import utcnow_iso
+from app.db.session_db import QueryExecutionError, execute_readonly_query
 from app.models.schemas import (
     DataQualitySummary,
     DatasetSummary,
@@ -253,6 +254,29 @@ def get_schema(
 ) -> DatasetSummary:
     row = get_owned_dataset(dataset_id, session, container)
     return _row_to_summary(row)
+
+
+@router.get("/{dataset_id}/preview")
+def preview_table(
+    dataset_id: str,
+    table: str,
+    session: SessionContext = Depends(get_session),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    row = get_owned_dataset(dataset_id, session, container)
+    tables = {t["name"]: t for t in json.loads(row["schema_json"])}
+    if table not in tables:
+        raise HTTPException(status_code=404, detail="Table not found.")
+    # Only identifiers from the owned dataset's stored schema are accepted.
+    quoted = '"' + table.replace('"', '""') + '"'
+    try:
+        result = execute_readonly_query(
+            Path(row["db_path"]), f"SELECT * FROM {quoted} LIMIT 20",  # noqa: S608
+            max_rows=20, timeout_seconds=container.settings.sql_timeout_seconds,
+        )
+    except QueryExecutionError as exc:
+        raise HTTPException(status_code=400, detail="Could not read this table.") from exc
+    return {"columns": result.columns, "rows": result.rows, "total_rows": tables[table]["row_count"]}
 
 
 @router.put("/{dataset_id}/relationships", response_model=list[Relationship])

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { AlertTriangle, Clock, Download, FileText } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Clock, Download, FileText, Search } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { api } from "@/lib/api";
 import type { DatasetSummary, HistoryItem, WrongFeedbackItem } from "@/lib/types";
@@ -12,6 +13,10 @@ export default function HistoryPage() {
   const [dataset, setDataset] = useState<DatasetSummary | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [wrongItems, setWrongItems] = useState<WrongFeedbackItem[]>([]);
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const filtered = history.filter(item => item.question.toLowerCase().includes(search.trim().toLowerCase()));
 
   useEffect(() => {
     Promise.all([
@@ -22,7 +27,7 @@ export default function HistoryPage() {
       setDataset(ds);
       setHistory(h);
       setWrongItems(w);
-    });
+    }).catch(err => setError(err instanceof Error ? err.message : "Could not load history.")).finally(() => setLoading(false));
   }, [datasetId]);
 
   return (
@@ -40,6 +45,9 @@ export default function HistoryPage() {
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-3"><label className="flex min-w-[200px] flex-1 items-center gap-2 rounded-xl border border-borderSoft bg-surface px-3 py-2.5"><Search className="h-4 w-4 text-textMuted"/><input aria-label="Search query history" placeholder="Find a previous question" value={search} onChange={e=>setSearch(e.target.value)} className="w-full bg-transparent text-sm outline-none"/></label><Link href={`/workspace/${datasetId}`} className="rounded-xl bg-royal-gradient px-4 py-2.5 text-sm font-semibold text-white">Open conversation</Link></div>
+        {error && <p role="alert" className="rounded-xl border border-borderSoft bg-surface p-4 text-sm text-slateBlue">{error}</p>}
+        {loading && <div className="h-24 rounded-xl skeleton-shimmer"/>}
         {wrongItems.length > 0 && (
           <section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2">
             <h2 className="text-sm font-semibold text-amber-900 flex items-center gap-1.5">
@@ -47,11 +55,11 @@ export default function HistoryPage() {
               Flagged as Wrong ({wrongItems.length}) — Eval Review Queue
             </h2>
             {wrongItems.map((w) => (
-              <div key={w.id} className="rounded-lg bg-white p-3 text-xs border border-amber-100">
+              <div key={w.id} className="rounded-lg bg-surface p-3 text-xs border border-amber-100">
                 <div className="font-semibold text-navy">{w.question}</div>
                 {w.note && <div className="mt-1 text-slateBlue">Note: {w.note}</div>}
                 {w.sql && (
-                  <pre className="mt-1.5 overflow-x-auto rounded bg-offWhite p-2 text-[11px] text-navy">
+                  <pre className="mt-1.5 overflow-x-auto rounded bg-surfaceMuted p-2 text-[11px] text-navy">
                     {w.sql}
                   </pre>
                 )}
@@ -60,14 +68,14 @@ export default function HistoryPage() {
           </section>
         )}
 
-        {history.length === 0 ? (
-          <div className="rounded-xl border border-softGrey bg-white p-8 text-center text-sm text-mutedBlue">
-            No queries run on this dataset yet.
+        {!loading && !error && filtered.length === 0 ? (
+          <div className="rounded-xl border border-softGrey bg-surface p-8 text-center text-sm text-mutedBlue">
+            {search ? "No matching questions." : "No queries run on this dataset yet."}
           </div>
         ) : (
           <div className="space-y-3">
-            {history.map((item) => (
-              <div key={item.id} className="rounded-xl border border-softGrey bg-white p-4 space-y-2">
+            {filtered.map((item) => (
+              <div key={item.id} className="rounded-xl border border-softGrey bg-surface p-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-navy text-sm">{item.question}</span>
                   <div className="flex items-center gap-1.5 text-xs">
@@ -93,11 +101,9 @@ export default function HistoryPage() {
                     <span className="text-mutedBlue">{item.execution_time_ms.toFixed(1)} ms</span>
                   </div>
                 </div>
-                {item.explanation && <p className="text-xs text-slateBlue">{item.explanation}</p>}
+                {item.explanation && <p className="line-clamp-3 text-sm leading-relaxed text-slateBlue">{item.explanation.replace(/^### Direct Answer\s*/i,"").replace(/\*\*/g,"")}</p>}
                 {item.sql && (
-                  <pre className="overflow-x-auto rounded-lg bg-offWhite p-2.5 text-[11px] text-navy">
-                    {item.sql}
-                  </pre>
+                  <details className="rounded-lg bg-surfaceMuted p-2.5 text-xs"><summary className="cursor-pointer font-semibold text-indigoBrand">View SQL</summary><pre className="mt-2 overflow-x-auto text-[11px] text-navy">{item.sql}</pre></details>
                 )}
                 {item.status === "answer" && (
                   <div className="flex items-center gap-2 pt-1">

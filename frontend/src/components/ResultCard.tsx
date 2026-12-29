@@ -13,17 +13,25 @@ import {
   ThumbsDown,
   ThumbsUp,
   Zap,
+  ArrowUpRight,
+  MessageSquare,
+  RefreshCw,
+  Search,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatCellValue, humanizeColumn, isNumericColumn, rowsToTsv } from "@/lib/format";
 import type { QueryResponse } from "@/lib/types";
 import { ChartView } from "./ChartView";
 import { InfoTooltip } from "./InfoTooltip";
+import { RichAnswer } from "./RichAnswer";
 
 interface ResultCardProps {
   datasetId: string;
   result: QueryResponse;
   onFeedback?: (historyId: string, verdict: "correct" | "wrong", note: string) => Promise<void>;
+  onFollowUp?: () => void;
+  onAskSuggestion?: (question: string) => void;
+  onRetry?: () => void;
 }
 
 const CONFIDENCE_STYLES: Record<string, string> = {
@@ -32,13 +40,39 @@ const CONFIDENCE_STYLES: Record<string, string> = {
   Low: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800",
 };
 
-export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
+export function ResultCard({ datasetId, result, onFeedback, onFollowUp, onAskSuggestion, onRetry }: ResultCardProps) {
   const [showSql, setShowSql] = useState(false);
-  const [feedbackSent, setFeedbackSent] = useState<"correct" | "wrong" | null>(null);
+  const [feedbackSent, setFeedbackSent] = useState<"correct" | "wrong" | null>(result.history_feedback ?? null);
   const [showWrongNote, setShowWrongNote] = useState(false);
   const [note, setNote] = useState("");
   const [submittingFb, setSubmittingFb] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [showDetailed, setShowDetailed] = useState(false);
+  const [tableSearch, setTableSearch] = useState("");
+  const [sort, setSort] = useState<{ column: string; desc: boolean } | null>(null);
+  const [page, setPage] = useState(0);
+  const explanation = result.explanation || "Here are the results for your question.";
+  const structured = /^### Direct Answer\s*\n/i.test(explanation);
+  const sections = explanation.split(/\n(?=### )/);
+  const direct = structured ? sections[0].replace(/^### Direct Answer\s*\n/i, "").trim() : explanation;
+  const extra = structured ? sections.slice(1).join("\n") : "";
+  const suggested = (explanation.split("**Suggested next questions:**")[1] || "").split(/\n### /)[0].split("\n").filter(l => /^- /.test(l)).slice(0, 2).map(l => l.replace(/^- /, "").replace(/`/g, ""));
+  const filteredRows = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    const filtered = result.rows.filter(row => !q || result.columns.some(c => String(row[c] ?? "").toLowerCase().includes(q)));
+    if (sort) filtered.sort((a,b) => {
+      const av = a[sort.column], bv = b[sort.column];
+      if (av == null) return bv == null ? 0 : 1;
+      if (bv == null) return -1;
+      const compare = typeof av === "number" && typeof bv === "number" ? av-bv : String(av).localeCompare(String(bv), undefined, { numeric:true });
+      return sort.desc ? -compare : compare;
+    });
+    return filtered;
+  }, [result.rows, result.columns, tableSearch, sort]);
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / 20));
+  const activePage = Math.min(page, pageCount - 1);
+
 
   const numericCols = useMemo(() => {
     const set = new Set<string>();
@@ -55,6 +89,9 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
       await onFeedback(result.history_id, verdict, fbNote);
       setFeedbackSent(verdict);
       setShowWrongNote(false);
+      setActionError("");
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Could not save feedback.");
     } finally {
       setSubmittingFb(false);
     }
@@ -66,7 +103,7 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard API unavailable
+      setActionError("Clipboard permission was denied. Try downloading the CSV instead.");
     }
   };
 
@@ -87,11 +124,12 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
                 ? "Blocked by safety gate"
                 : result.status === "unanswerable"
                 ? "Cannot answer from this dataset"
-                : "Something went wrong"}
+                : "Could not complete this request"}
             </p>
             <p className="mt-1 opacity-90">
               {result.message || "Try rephrasing your question or check your dataset columns."}
             </p>
+            {result.status === "error" && onRetry && <button type="button" onClick={onRetry} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-borderSoft px-3 py-2 text-xs font-semibold text-indigoBrand"><RefreshCw className="h-3.5 w-3.5"/> Retry</button>}
           </div>
         </div>
       </div>
@@ -99,13 +137,16 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
   }
 
   return (
-    <div className="rounded-[20px] border border-borderSoft bg-surface p-5 sm:p-6 shadow-soft space-y-4">
+    <div className="min-w-0 rounded-[20px] border border-borderSoft bg-surface p-5 sm:p-6 shadow-soft space-y-4 [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2 text-xs font-semibold text-slateBlue"><div className="grid h-7 w-7 place-items-center rounded-lg bg-royal-gradient text-white"><Zap className="h-3.5 w-3.5"/></div> AskMyData <span className="ml-auto text-textMuted">{result.cached ? "Cached result" : result.answered_without_ai ? "Local calculation" : result.demo_answer ? "Sample answer" : "Analysis result"}</span></div>
+      {result.message && result.cached && <p className="rounded-lg bg-surfaceMuted px-3 py-2 text-xs leading-relaxed text-slateBlue">{result.message}</p>}
       {/* 1. Answer first + confidence badge */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1.5 flex-1 min-w-[200px]">
-          <p className="text-base leading-relaxed font-medium text-ink max-w-[72ch]">
-            {result.explanation || "Here are the results for your question."}
-          </p>
+        <div className="space-y-1.5 flex-1 min-w-0">
+          <RichAnswer
+            content={direct}
+            className="text-ink max-w-[72ch] font-medium"
+          />
           {result.applied_glossary.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span className="inline-flex items-center gap-1 text-[11px] font-medium text-textMuted">
@@ -138,7 +179,7 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
               {result.confidence_label} confidence
               <InfoTooltip
                 label="What does confidence mean?"
-                text="Shows how closely the generated SQL matches your schema, glossary definitions, and data sanity checks."
+                text="An estimate supplied by the model or deterministic planner. It is not an independently measured probability of correctness."
               />
             </span>
           )}
@@ -180,10 +221,6 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
       {/* 2. Chart */}
       {result.chart && result.chart.type !== "table" && result.rows.length > 0 && (
         <div className="rounded-2xl border border-borderSoft bg-surfaceMuted p-4">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-textMuted">
-            <span className="font-semibold text-ink capitalize">{result.chart.type} chart</span>
-            <span>{result.chart.reason}</span>
-          </div>
           <ChartView chart={result.chart} rows={result.rows} />
         </div>
       )}
@@ -195,9 +232,8 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
             <span className="text-xs font-semibold text-textMuted">
               {result.row_count.toLocaleString()} row{result.row_count === 1 ? "" : "s"}
               {result.truncated ? " (capped at limit)" : ""}
-              {result.rows.length > 50 ? " · showing first 50" : ""}
-              {" · "}
-              {result.execution_time_ms.toFixed(1)} ms
+              {result.sql ? ` · SQL ${result.execution_time_ms.toFixed(1)} ms` : ""}
+              {result.client_elapsed_ms !== undefined ? ` · response ${(result.client_elapsed_ms / 1000).toFixed(2)}s` : ""}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -227,6 +263,7 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
             </div>
           </div>
 
+          <label className="flex items-center gap-2 rounded-xl border border-borderSoft bg-surfaceMuted px-3 py-2"><Search className="h-4 w-4 text-textMuted"/><input aria-label="Search returned rows" placeholder="Search returned rows" value={tableSearch} onChange={e => {setTableSearch(e.target.value);setPage(0);}} className="w-full min-w-0 bg-transparent text-xs text-ink outline-none placeholder:text-textMuted"/></label>
           <div className="max-h-80 overflow-auto rounded-2xl border border-borderSoft">
             <table className="min-w-full divide-y divide-borderSoft text-sm">
               <thead className="sticky top-0 z-10 bg-surfaceMuted">
@@ -240,14 +277,14 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
                           isNum ? "text-right" : "text-left"
                         }`}
                       >
-                        {humanizeColumn(col)}
+                        <button type="button" onClick={() => {setSort(s => ({column:col,desc:s?.column === col ? !s.desc : false}));setPage(0);}} className="inline-flex items-center gap-1 hover:text-indigoBrand">{humanizeColumn(col)}{sort?.column === col && (sort.desc ? <ChevronDown className="h-3 w-3"/> : <ChevronUp className="h-3 w-3"/>)}</button>
                       </th>
                     );
                   })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-borderSoft bg-surface">
-                {result.rows.slice(0, 50).map((row, idx) => (
+                {filteredRows.slice(activePage * 20, (activePage + 1) * 20).map((row, idx) => (
                   <tr key={idx} className="hover:bg-surfaceMuted/60 transition-colors">
                     {result.columns.map((col) => {
                       const isNum = numericCols.has(col);
@@ -272,8 +309,12 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
               </tbody>
             </table>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-textMuted"><span>{filteredRows.length ? `${activePage * 20 + 1}–${Math.min((activePage + 1) * 20, filteredRows.length)} of ${filteredRows.length} returned rows` : "No matching rows"}</span><div className="flex gap-2"><button disabled={activePage === 0} onClick={() => setPage(activePage - 1)} className="rounded-lg border border-borderSoft px-2.5 py-1 disabled:opacity-40">Previous</button><button disabled={activePage + 1 >= pageCount} onClick={() => setPage(activePage + 1)} className="rounded-lg border border-borderSoft px-2.5 py-1 disabled:opacity-40">Next</button></div></div>
         </div>
       )}
+      {extra && <div className="rounded-xl border border-borderSoft"><button type="button" aria-expanded={showDetailed} onClick={() => setShowDetailed(v => !v)} className="flex w-full items-center justify-between p-3 text-left text-sm font-semibold text-indigoBrand">{showDetailed ? "Hide detailed explanation" : "Understand the analysis"}{showDetailed ? <ChevronUp className="h-4 w-4"/> : <ChevronDown className="h-4 w-4"/>}</button>{showDetailed && <div className="border-t border-borderSoft p-4"><RichAnswer content={extra}/></div>}</div>}
+      {suggested.length > 0 && onAskSuggestion && <div className="space-y-2"><p className="text-xs font-semibold text-textMuted">Explore next</p><div className="flex flex-wrap gap-2">{suggested.map(s => <button key={s} onClick={() => onAskSuggestion(s)} className="inline-flex items-center gap-1.5 rounded-lg border border-borderSoft bg-surfaceMuted px-3 py-2 text-left text-xs font-medium text-indigoBrand hover:border-indigoBrand">{s}<ArrowUpRight className="h-3.5 w-3.5 shrink-0"/></button>)}</div></div>}
+
 
       {/* Assumptions with tooltip */}
       {result.assumptions.length > 0 && (
@@ -310,6 +351,8 @@ export function ResultCard({ datasetId, result, onFeedback }: ResultCardProps) {
         </div>
       )}
 
+      {onFollowUp && result.sql && result.history_id && <button type="button" onClick={onFollowUp} className="inline-flex items-center gap-1.5 rounded-xl border border-borderSoft px-3 py-2 text-xs font-semibold text-indigoBrand hover:bg-surfaceMuted"><MessageSquare className="h-3.5 w-3.5"/> Ask about this result</button>}
+      {actionError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{actionError}</p>}
       {/* 5. Feedback buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-borderSoft pt-3">
         <div className="flex flex-wrap items-center gap-2">

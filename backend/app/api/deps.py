@@ -59,7 +59,7 @@ def get_session(
         token = request.cookies.get(container.settings.session_cookie_name)
 
     if token:
-        payload = verify_session_token(token, container.settings.secret_key)
+        payload = verify_session_token(token, container.settings.effective_secret_key)
         if payload and payload.get("sid"):
             return SessionContext(
                 session_id=str(payload["sid"]),

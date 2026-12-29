@@ -109,6 +109,8 @@ export interface QueryResponse {
   answered_without_ai?: boolean;
   demo_answer?: boolean;
   queue_wait_seconds?: number;
+  history_feedback?: "correct" | "wrong" | null;
+  client_elapsed_ms?: number;
   message: string | null;
   error_code: string | null;
   remaining_quota: number | null;
@@ -180,6 +182,8 @@ export interface ProviderModelStatus {
   model: string;
   state: "healthy" | "cooling_down" | "failing" | "unconfigured";
   status_label?: string;
+  verified?: boolean;
+  checking?: boolean;
   last_reason: string | null;
   message?: string | null;
   cooldown_seconds_remaining: number;
@@ -249,16 +253,23 @@ export interface StudySourceCitation {
 }
 
 export interface StudyTabResult {
+  notice?: string;
   mode: "study" | "work";
   tab: string;
   focus_on: string;
+  basic_mode?: boolean;
   data: {
     overview?: string;
+    diagram_mermaid?: string;
     sections?: { title: string; summary: string; sources: StudySourceCitation[] }[];
     items?: {
+      section_ref?: string;
+      title?: string;
       point?: string;
       term?: string;
+      topic?: string;
       definition?: string;
+      why_it_matters?: string;
       marks?: string;
       question?: string;
       model_answer?: string;
@@ -273,6 +284,33 @@ export interface StudyTabResult {
   llm_calls: number;
   cached?: boolean;
   progress_log: string[];
+  remaining_quota?: number;
+  daily_quota_cap?: number;
+}
+
+export interface StudyChatMessage {
+  id: string;
+  document_id?: string;
+  role: "user" | "assistant";
+  content: string;
+  citations: StudySourceCitation[];
+  has_image?: boolean;
+  image_name?: string | null;
+  basic_mode?: boolean;
+  image_requires_gemini?: boolean;
+  created_at: string;
+}
+
+export interface StudyChatResponse {
+  id?: string;
+  user_message_id?: string;
+  answer: string;
+  citations: StudySourceCitation[];
+  basic_mode: boolean;
+  image_requires_gemini?: boolean;
+  llm_calls: number;
+  focus_on?: string;
+  image_name?: string | null;
   remaining_quota?: number;
   daily_quota_cap?: number;
 }
@@ -316,3 +354,5 @@ export interface WrongFeedbackItem {
   note: string;
   created_at: string;
 }
+
+export interface TablePreview { columns: string[]; rows: Record<string, unknown>[]; total_rows: number; }

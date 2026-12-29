@@ -32,15 +32,15 @@ class LLMInvalidKeyError(LLMError):
 
     reason_code = "INVALID_KEY"
     user_message = (
-        "Google rejected this API key. Create a new key in Google AI Studio "
-        "(a new project may help) and test it with the command in the README"
+        "Google rejected this API key. Verify the key and its project in Google AI Studio "
+        "and run the diagnostic. Replace it only if it is invalid or revoked."
     )
 
     def __init__(
         self,
         message: str = (
-            "Google rejected this API key. Create a new key in Google AI Studio "
-            "(a new project may help) and test it with the command in the README"
+            "Google rejected this API key. Verify the key and its project in Google AI Studio "
+            "and run the diagnostic. Replace it only if it is invalid or revoked."
         ),
         status_code: int = 401,
     ) -> None:
@@ -50,6 +50,21 @@ class LLMInvalidKeyError(LLMError):
 
 class LLMAuthOrBillingError(LLMInvalidKeyError):
     """Backwards-compatible alias for auth/billing failures."""
+
+
+class LLMAccessDeniedError(LLMError):
+    reason_code = "ACCESS_DENIED"
+    user_message = "Google denied access to this model or project. Check API restrictions, permissions and billing."
+
+
+class LLMRequestRejectedError(LLMError):
+    reason_code = "REQUEST_REJECTED"
+    user_message = "The AI could not complete this request. Try shortening or rephrasing it."
+
+
+class LLMServiceUnavailableError(LLMError):
+    reason_code = "SERVICE_UNAVAILABLE"
+    user_message = "The AI service is temporarily unavailable. It will retry after a short cooldown."
 
 
 class LLMModelNotFoundError(LLMError):

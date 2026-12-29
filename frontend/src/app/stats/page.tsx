@@ -10,13 +10,15 @@ export default function StatsPage() {
   const [metrics, setMetrics] = useState<MetricsSnapshot | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     Promise.all([api.metrics(), api.quota(), api.health()]).then(([m, q, h]) => {
       setMetrics(m);
       setQuota(q);
       setHealth(h);
-    });
+    }).catch(err => setError(err instanceof Error ? err.message : "Could not load metrics.")).finally(() => setLoading(false));
   }, []);
 
   const cards = metrics
@@ -27,7 +29,7 @@ export default function StatsPage() {
         { label: "Safety Blocks", value: metrics.blocked_total },
         { label: "SQL Auto-Repairs", value: metrics.repairs_total },
         { label: "Cache Hits", value: metrics.cache_hits_total },
-        { label: "Avg Latency (ms)", value: metrics.avg_latency_ms.toFixed(1) },
+        { label: "Recorded average latency (ms)", value: metrics.avg_latency_ms.toFixed(1) },
         { label: "Total LLM Calls", value: metrics.llm_calls_total },
         { label: "Verified Queries", value: metrics.verified_queries_total },
         { label: "Wrong Feedback", value: metrics.wrong_feedback_total },
@@ -47,8 +49,7 @@ export default function StatsPage() {
               Observability &amp; Usage Stats
             </h1>
             <p className="mt-1 text-sm text-slateBlue">
-              Live counts of questions answered, clarifications asked, safety blocks, cache hits,
-              and remaining daily AI calls.
+              Service-wide recorded activity, with your session’s daily AI call allowance shown separately.
             </p>
           </div>
           {health && (
@@ -65,7 +66,7 @@ export default function StatsPage() {
         </div>
 
         {quota && (
-          <div className="rounded-xl border border-softGrey bg-white p-5">
+          <div className="rounded-xl border border-softGrey bg-surface p-5">
             <div className="flex items-center justify-between text-sm mb-2">
               <span className="font-semibold text-navy">Session Daily AI Quota</span>
               <span className="text-slateBlue">
@@ -81,9 +82,11 @@ export default function StatsPage() {
           </div>
         )}
 
+        {error && <p role="alert" className="rounded-xl border border-borderSoft bg-surface p-4 text-sm">{error}</p>}
+        {loading && <div className="h-28 rounded-xl skeleton-shimmer"/>}
         <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
           {cards.map((c) => (
-            <div key={c.label} className="rounded-xl border border-softGrey bg-white p-4">
+            <div key={c.label} className="rounded-2xl border border-softGrey bg-surface p-4 shadow-sm">
               <div className="text-xs text-mutedBlue">{c.label}</div>
               <div className="mt-1 text-2xl font-bold text-navy">{c.value}</div>
             </div>
