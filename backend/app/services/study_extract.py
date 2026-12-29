@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pdfplumber
 from docx import Document as DocxDocument
+from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
 from pptx import Presentation
 
 
@@ -53,7 +54,11 @@ def _apply_caps(
     truncated = False
     reasons: list[str] = []
 
+    seen_refs: set[str] = set()
     for idx, ch in enumerate(chunks, start=1):
+        if ch.ref.casefold() in seen_refs:
+            ch = StudyChunk(f"{ch.ref} ({idx})", ch.page_number, ch.title, ch.text)
+        seen_refs.add(ch.ref.casefold())
         if idx > max_pages:
             truncated = True
             reasons.append(f"capped at {max_pages} pages/sections (document had {total_units})")
@@ -122,7 +127,7 @@ def extract_study_document(
         try:
             pdf = pdfplumber.open(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -136,9 +141,11 @@ def extract_study_document(
                 txt = (page.extract_text() or "").strip()
                 total_text += len(txt)
                 if txt:
-                    chunks.append(StudyChunk(ref=f"Page {idx}", page_number=idx, title=f"Page {idx}", text=txt))
+                    first = txt.splitlines()[0].strip()
+                    title = first if 4 <= len(first) <= 100 and not first.isdigit() else f"Page {idx}"
+                    chunks.append(StudyChunk(ref=f"Page {idx}", page_number=idx, title=title, text=txt))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -159,7 +166,7 @@ def extract_study_document(
         try:
             prs = Presentation(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",
@@ -193,7 +200,7 @@ def extract_study_document(
         try:
             doc = DocxDocument(io.BytesIO(content))
         except Exception as exc:
-            if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            if (isinstance(exc, (PDFPasswordIncorrect, PDFEncryptionError)) or any(isinstance(arg, (PDFPasswordIncorrect, PDFEncryptionError)) for arg in exc.args)) or "password" in str(exc).lower() or "encrypt" in str(exc).lower():
                 raise StudyExtractionError(
                     "This file is password-protected. Please unlock it first and upload again.",
                     code="STUDY_PASSWORD_PROTECTED",

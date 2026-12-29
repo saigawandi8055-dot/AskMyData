@@ -212,7 +212,8 @@ def test_study_basic_mode_anti_filler_and_honest_image_gate(tmp_path: Path) -> N
         ).json()
         questions = [it["question"] for it in rev["data"]["items"]]
         assert all("what does slide" not in q.lower() for q in questions)
-        assert any("urban mobility" in q.lower() for q in questions)
+        assert questions == []
+        assert "no artificial questions" in rev["notice"]
 
 
 def test_data_assistant_explanation_depth_and_brevity_mode(

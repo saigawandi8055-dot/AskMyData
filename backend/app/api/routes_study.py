@@ -21,6 +21,7 @@ from fastapi import (
     status,
 )
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import AppContainer, SessionContext, get_container, get_session
 from app.db.app_db import utcnow_iso
@@ -66,7 +67,7 @@ def _build_study_chat_cache_key(
     norm_msg = re.sub(r"\s+", " ", message.strip().lower())
     norm_focus = re.sub(r"\s+", " ", focus_on.strip().lower())
     hist_tail = json.dumps(history[-4:], sort_keys=True)
-    raw = f"{doc_id}|{norm_focus}|{norm_msg}|{hist_tail}"
+    raw = f"tutor-v2|{doc_id}|{norm_focus}|{norm_msg}|{hist_tail}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -126,9 +127,9 @@ async def upload_study_document(
     container: AppContainer = Depends(get_container),
 ) -> dict[str, Any]:
     if file is not None:
-        content = await file.read()
+        content = await file.read(container.settings.study_max_upload_size_bytes + 1)
         try:
-            extracted = extract_study_document(
+            extracted = await run_in_threadpool(extract_study_document,
                 filename=file.filename or "document.pdf",
                 content=content,
                 max_size_bytes=container.settings.study_max_upload_size_bytes,
@@ -215,7 +216,7 @@ def generate_study_tab(
     row = _get_owned_doc(doc_id, session, container)
     col_name = "analysis_study_json" if body.mode == "study" else "analysis_work_json"
     cache_dict: dict[str, Any] = json.loads(row[col_name] or "{}")
-    cache_key = f"{body.tab}::{body.focus_on.strip().lower()}"
+    cache_key = f"{body.tab}::{body.focus_on.strip().lower()}::tutor-v2"
 
     if not body.regenerate and cache_key in cache_dict:
         cached = dict(cache_dict[cache_key])
@@ -248,7 +249,7 @@ def generate_study_tab(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     # Save generated key_terms into per-document study_glossary_entries if empty
-    if body.tab == "key_terms":
+    if body.tab == "key_terms" and not result.get("basic_mode"):
         for item in result["data"].get("items", []):
             term = str(item.get("term", "")).strip()
             defn = str(item.get("definition", "")).strip()
@@ -470,7 +471,7 @@ async def chat_study_standalone(
     )
     pipeline = StudyPipeline(container.llm, container.quota)
     try:
-        result = pipeline.chat(
+        result = await run_in_threadpool(pipeline.chat,
             session_id=session.session_id,
             chunks=[],
             message=message,
@@ -588,7 +589,7 @@ async def chat_study_document(
     if result is None:
         pipeline = StudyPipeline(container.llm, container.quota)
         try:
-            result = pipeline.chat(
+            result = await run_in_threadpool(pipeline.chat,
                 session_id=session.session_id,
                 chunks=chunks,
                 message=message,

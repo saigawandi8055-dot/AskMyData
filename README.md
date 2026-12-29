@@ -1,6 +1,6 @@
 # AskMyData
 
-![Backend Tests](https://img.shields.io/badge/backend-pytest%2071%20passed-16A34A?style=flat-square)
+![Backend Tests](https://img.shields.io/badge/backend-pytest%2089%20passed-16A34A?style=flat-square)
 ![Frontend](https://img.shields.io/badge/frontend-Next.js%2015-4338CA?style=flat-square)
 ![SQL Safety](https://img.shields.io/badge/safety-read--only%20AST%20gate-1E3A8A?style=flat-square)
 ![Provider](https://img.shields.io/badge/AI-Gemini%20only-5B21B6?style=flat-square)
@@ -96,7 +96,7 @@ docker compose up --build
 | `GOOGLE_CLIENT_ID` | *(empty)* | Optional Google OAuth client ID |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000/api/v1` | Backend API base URL for frontend |
 
-Edit the root `.env` for local settings. `.env.example` is only the clean template used to create it; `backend/.env` files are no longer used.
+Edit the root `.env` for local settings. `.env.example` is only the clean template used to create it; `backend/.env` is accepted only if the root file is absent. If both exist, root wins and the server warns; do not overwrite existing credentials.
 
 ---
 
@@ -125,3 +125,49 @@ backend\.venv\Scripts\python.exe eval\run_eval.py --mode both
 |---|---|---|---|
 | baseline | *run `python eval/run_eval.py` to generate* | — | — |
 | full | *run `python eval/run_eval.py` to generate* | — | — |
+
+
+### Tutor upgrade (development branch)
+
+- The Study Corner selects bounded, overlapping source passages using local BM25 retrieval. Follow-up queries can use recent conversation context. Long-document briefs sample sections in one call and disclose sampling.
+- The tutor uses Markdown for conversation and validated JSON for study tabs. Matched quote citations only establish that the source text exists; they do not establish factual correctness. Chat reference chips link to retrieved passages and are not fact-checked.
+- Basic mode searches and excerpts actual source material; it does not invent exam questions or answers. An existing question bank can be listed without Gemini. To receive synthesized answers, a working model is required.
+- Follow-up answer buttons use the selected turn's recent context. Stop cancels waiting in the browser (it does not guarantee cancelling an already accepted upstream Gemini request).
+- Model rotation avoids nested transport retries, rejects invalid keys across the chain, and shares a 24-second model-operation budget. HTTP timeout semantics still allow some overhead; this is not a hard guarantee for every request.
+- Streaming, local OCR and optional local embeddings are not implemented. Image-only PDFs require text extraction elsewhere. Gemini image analysis requires valid credentials.
+
+**Windows: configure the model without guessing model IDs.** From the project root, keep your existing root `.env` if present. If only `backend/.env` exists, copy it to the root rather than overwriting it with the template. Otherwise copy `.env.example` to `.env`. Enter your key locally, never in chat. Then run:
+
+```powershell
+backend\.venv\Scripts\python.exe scripts\check_gemini.py --list-models
+# Select eligible model IDs in Google AI Studio and set GEMINI_MODEL / GEMINI_FALLBACK_MODEL.
+backend\.venv\Scripts\python.exe scripts\check_gemini.py
+```
+
+Model listing does not establish free-tier eligibility. Check [Google's pricing](https://ai.google.dev/gemini-api/docs/pricing) and your project's limits in AI Studio. Keep billing disabled if you want no paid usage. Free-tier content may be used by the provider; do not upload confidential materials. A 401 means the supplied credential was rejected; retries and prompts cannot fix it.
+
+Run deterministic checks from the root:
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest backend/tests
+backend\.venv\Scripts\python.exe eval/run_eval.py --dry
+```
+
+See [audit](docs/AUDIT.md) for actual test evidence and open items. Live Gemini answer quality is not yet verified.
+
+After the key test succeeds and the backend is running, optionally run `backend\\.venv\\Scripts\\python.exe eval\\run_tutor_eval.py`. The eight original educational questions check lexical checkpoints, preserve answer text for manual factual review, and refuse to count Basic mode as AI accuracy. The results file is ignored by Git; do not upload it with other private documents.
+
+
+### Data workspace usability upgrade
+
+The redesigned workspace includes table/field search, read-only table previews, clearer sampled relationship overlap and explicit review status, independent scrolling panels, compact answers with expandable detail, searchable/sortable returned rows, metric-aware chart switching and query evidence. Recent completed conversation results are restored from storage without using model quota. Choose **Ask about this result** for a contextual follow-up; the server retrieves the previous executed SQL only from the same owned dataset. This does not establish factual correctness, and contextual follow-ups require a configured model. SQL runtime is distinct from response latency. See [docs/AUDIT.md](docs/AUDIT.md) for validation and outstanding work.
+
+### AI connection recovery and configuration audit
+
+Use the repository-root `.env` as the single config file. Existing backend-only installations remain supported, but if both files exist the root wins. Environment variables in your current process can override file settings. Do not print or commit any real API keys. After confirming the root key works, move `backend/.env` to a private backup; do not delete backups until you have verified your configuration.
+
+- `LLM_STARTUP_CHECK=true` verifies configured models during startup, using a single short generation request per eligible model with an 8-second timeout.
+- `LLM_AUTO_RECOVERY=true` (default) checks previously failing models in the background without page polling consuming AI requests. Recovery checks are limited per running backend to one per minute, six per hour and twelve per UTC day, and respect model cooldowns, RPM and daily budgets. They do not automatically retry invalid credentials or inaccessible model IDs.
+- Click the AI availability badge and select **Reconnect AI** to attempt a check when an eligible model needs one. A working fallback remains usable when the primary is failing. Model checks and unsuccessful provider attempts count against the backend's in-memory model budget; actual provider quotas may be shared or stricter.
+- Changing an API key or model name still requires a backend restart. Temporary failures can recover without one. No cloud model can guarantee uninterrupted availability.
+- Run `backend\.venv\Scripts\python.exe scripts\audit_ai_config.py` from the root on Windows to inspect local configuration, ignored paths and recognizable key patterns in reachable Git history. The script never prints keys. It cannot prove a key was never leaked. If a real credential is exposed, revoke it in the provider console before sharing the repo.

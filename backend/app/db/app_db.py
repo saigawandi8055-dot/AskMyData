@@ -132,6 +132,7 @@ CREATE TABLE IF NOT EXISTS pending_clarifications (
     terms_json TEXT NOT NULL,
     created_at TEXT NOT NULL,
     resolved INTEGER NOT NULL DEFAULT 0,
+    previous_context TEXT,
     FOREIGN KEY(dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
 );
 
@@ -160,6 +161,8 @@ CREATE TABLE IF NOT EXISTS query_history (
     message TEXT,
     feedback TEXT,
     feedback_note TEXT,
+    answered_without_ai INTEGER NOT NULL DEFAULT 0,
+    demo_answer INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     FOREIGN KEY(dataset_id) REFERENCES datasets(id) ON DELETE CASCADE
 );
@@ -237,6 +240,9 @@ class AppDatabase:
                 # Safe additive migrations for pre-existing SQLite metadata DBs
                 self._ensure_column(conn, "users", "email_verified", "INTEGER NOT NULL DEFAULT 0")
                 self._ensure_column(conn, "metrics_events", "provider_label", "TEXT")
+                self._ensure_column(conn, "pending_clarifications", "previous_context", "TEXT")
+                self._ensure_column(conn, "query_history", "answered_without_ai", "INTEGER NOT NULL DEFAULT 0")
+                self._ensure_column(conn, "query_history", "demo_answer", "INTEGER NOT NULL DEFAULT 0")
                 conn.commit()
             finally:
                 conn.close()

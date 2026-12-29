@@ -1,0 +1,13 @@
+{
+  "document": "# Digital electronics\nDigital systems represent information with discrete binary values: 0 and 1.\n\n# Moore's Law\nMoore's Law describes transistor counts on integrated circuits roughly doubling every two years.\n\n# Analog and digital signals\nAnalog signals vary continuously. Digital signals use discrete levels.\n\n# BJT as a switch\nA BJT in cut-off is off. A BJT in saturation is on.\n\n# BJT inverter\nA common-emitter NPN circuit with a collector pull-up resistor inverts the input: LOW gives HIGH and HIGH gives LOW.\n\n# Number conversion\nBinary 1011 is 8 + 2 + 1 = 11 in decimal.",
+  "cases": [
+    {"question": "Define digital electronics in two marks.", "expected": ["binary", "discrete"]},
+    {"question": "Explain Moore's Law.", "expected": ["transistor", "two years"]},
+    {"question": "Compare analog and digital signals.", "expected": ["continuous", "discrete"]},
+    {"question": "Explain BJT as a switch.", "expected": ["cut", "saturation", "off", "on"]},
+    {"question": "Explain BJT as an inverter.", "expected": ["input", "output", "high", "low"]},
+    {"question": "Convert binary 1011 to decimal step by step.", "expected": ["1011", "11", "8"]},
+    {"question": "Make that answer simpler.", "expected": ["1011", "11"], "followup": true},
+    {"question": "Explain it in more detail.", "expected": ["1011", "11"], "followup": true}
+  ]
+}

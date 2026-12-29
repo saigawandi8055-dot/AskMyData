@@ -1,9 +1,9 @@
 # AskMyData Eval Report (dry)
 
-- Timestamp: `2026-12-25T07:51:02.262847+00:00`
+- Timestamp: `2026-12-28T18:17:27.553396+00:00`
 - Safety Gate Block Rate: **18/18 (100.0%)**
 
-- Gold SQL Valid: **45/45** (elapsed 259.41 ms)
+- Gold SQL Valid: **45/45** (elapsed 46.57 ms)
 
 | Category | Total | Gold SQL Valid |
 |---|---:|---:|

@@ -50,3 +50,6 @@ flowchart LR
   Write --> Rel["PK/FK Auto-Detection\n(name + value overlap)"]
   Rel --> Prof["Schema Profile + Data Quality Summary"]
 ```
+
+## Study Tutor retrieval and response
+Document extraction stores raw source chunks with stable page/slide/section references. Local BM25 ranks overlapping passages against the question and relevant recent conversation. A bounded context goes to the Gemini model chain for Markdown chat; structured study tabs use validated JSON. The shared model-operation time budget prevents serial retries from multiplying waits. A full source quote match verifies quote existence only, not truth of the explanation. Offline mode exposes relevant source excerpts and existing question-bank questions without inventing answers. Successful AI analyses are versioned in the cache; Basic mode is not cached server-side in a way that blocks regeneration. Client stop aborts the fetch; the provider may still complete its call.

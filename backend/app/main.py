@@ -103,9 +103,24 @@ def create_app(
                 except TimeoutError:
                     cleanup_expired_datasets(container.db)
 
+        async def _recover_models() -> None:
+            # A single server-wide worker, not a probe per visitor or status poll.
+            while not stop_event.is_set():
+                try:
+                    await asyncio.wait_for(stop_event.wait(), timeout=20)
+                except TimeoutError:
+                    if isinstance(container.llm, RoutedLLMProvider):
+                        try:
+                            await asyncio.to_thread(container.llm.recover)
+                        except Exception:
+                            logger.warning("AI recovery check failed unexpectedly")
+
+        recovery_task = None
         task = asyncio.create_task(_periodic_cleanup())
         if isinstance(container.llm, RoutedLLMProvider):
-            configured, warnings = container.llm.startup_check(run_pings=cfg.llm_startup_check)
+            configured, warnings = await asyncio.to_thread(container.llm.startup_check, run_pings=cfg.llm_startup_check)
+            if cfg.llm_auto_recovery:
+                recovery_task = asyncio.create_task(_recover_models())
             logger.info(
                 "AskMyData backend started",
                 extra={"extra_fields": {"configured_providers": configured, "provider_warnings": warnings}},
@@ -117,6 +132,8 @@ def create_app(
         finally:
             stop_event.set()
             task.cancel()
+            if recovery_task is not None:
+                recovery_task.cancel()
 
     app = FastAPI(
         title="AskMyData API",

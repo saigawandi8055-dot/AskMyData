@@ -153,11 +153,11 @@ def build_data_explanation(
         num_cols = [c for c in columns if _is_number(rows[0].get(c))]
         if num_cols:
             m = num_cols[0]
-            top_metric = rows[0].get(m)
-            metric_str = _fmt_num(top_metric) if _is_number(top_metric) else str(top_metric)
+            first_metric = rows[0].get(m)
+            metric_str = _fmt_num(first_metric) if _is_number(first_metric) else str(first_metric)
             return (
-                f"**Top {_humanize(first_col)}:** {rows[0].get(first_col)} "
-                f"({_humanize(m)}: {metric_str}) across {len(rows):,} returned rows."
+                f"**First returned {_humanize(first_col)}:** {rows[0].get(first_col)} "
+                f"({_humanize(m)}: {metric_str}); {len(rows):,} returned rows."
             )
         return f"Returned **{len(rows):,} rows** (top result: {rows[0].get(first_col)})."
 
@@ -187,13 +187,17 @@ def build_data_explanation(
         num_cols = [c for c in columns if any(_is_number(r.get(c)) for r in rows)]
         if num_cols and label_col and label_col not in num_cols:
             metric = num_cols[0]
-            top_row = rows[0]
+            valid_rows = [r for r in rows if _is_number(r.get(metric))]
+            lowest = bool(re.search(r"\b(bottom|lowest|least|smallest|minimum|worst)\b", question, re.IGNORECASE))
+            extremum = min if lowest else max
+            top_row = extremum(valid_rows, key=lambda r: float(r[metric]))
             top_lbl = top_row.get(label_col)
             top_val = top_row.get(metric)
             top_val_str = _fmt_num(top_val) if _is_number(top_val) else str(top_val)
+            descriptor = "lowest" if lowest else "highest"
             direct_line = (
-                f"Across **{len(rows):,} returned row{'s' if len(rows) == 1 else ''}**, "
-                f"**{top_lbl}** leads in **{_humanize(metric)}** at **{top_val_str}**."
+                f"**{top_lbl}** has the {descriptor} {_humanize(metric).lower()} at **{top_val_str}** "
+                f"among the {len(rows):,} returned rows."
             )
         else:
             direct_line = f"Returned **{len(rows):,} row{'s' if len(rows) == 1 else ''}** across **{len(columns)} column{'s' if len(columns) == 1 else ''}**."
@@ -222,11 +226,11 @@ def build_data_explanation(
             max_v = float(rows[max_idx][m])
             min_v = float(rows[min_idx][m])
 
-            if total_val > 0 and all(v >= 0 for v in vals):
+            if total_val > 0 and all(v >= 0 for v in vals) and not re.search(r"avg|average|rate|ratio|percent|pct|median|price", m, re.IGNORECASE):
                 share = (max_v / total_val) * 100.0
                 insights.append(
                     f"- **Top {_humanize(m)}:** **{max_lbl}** at **{_fmt_num(max_v)}** "
-                    f"({share:.1f}% of the {_fmt_num(total_val)} returned total)."
+                    f"({share:.1f}% of the sum of returned values, {_fmt_num(total_val)})."
                 )
             else:
                 insights.append(
@@ -236,7 +240,7 @@ def build_data_explanation(
             if max_idx != min_idx:
                 gap = max_v - min_v
                 insights.append(
-                    f"- **Lowest & spread:** **{min_lbl}** is lowest at **{_fmt_num(min_v)}** "
+                    f"- **Lowest returned value:** **{min_lbl}** at **{_fmt_num(min_v)}** "
                     f"(a spread of **{_fmt_num(gap)}**; returned average is **{_fmt_num(avg_val)}**)."
                 )
 
@@ -246,6 +250,8 @@ def build_data_explanation(
             if (
                 re.match(r"^\d{4}-\d{2}", first_lbl)
                 and re.match(r"^\d{4}-\d{2}", last_lbl)
+                and first_lbl < last_lbl
+                and all(str(rows[i].get(label_col) or "") <= str(rows[i + 1].get(label_col) or "") for i in range(len(rows) - 1))
                 and _is_number(rows[0].get(m))
                 and _is_number(rows[-1].get(m))
                 and float(rows[0][m]) != 0

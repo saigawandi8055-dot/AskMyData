@@ -11,6 +11,9 @@ import pytest
 from app.config import Settings
 from app.llm.base import (
     LLMError,
+    LLMAccessDeniedError,
+    LLMServiceUnavailableError,
+    LLMRequestRejectedError,
     LLMInvalidKeyError,
     LLMModelNotFoundError,
     LLMProvider,
@@ -132,7 +135,7 @@ def test_circuit_breaker_opens_and_recovers() -> None:
     assert snap[0]["state"] == "cooling_down"
     assert p1.call_count == 2
 
-    with pytest.raises(LLMRateLimitError):
+    with pytest.raises(LLMServiceUnavailableError):
         router.generate("sys", "usr")
     assert p1.call_count == 2
 
@@ -224,6 +227,17 @@ def test_gemini_provider_http_error_mapping(monkeypatch: pytest.MonkeyPatch) -> 
     with pytest.raises(LLMInvalidKeyError, match="Google rejected this API key"):
         prov.generate("s", "u")
 
+    monkeypatch.setattr(httpx, "Client", _mock_post(403, {"error": {"message": "Permission denied"}}))
+    with pytest.raises(LLMAccessDeniedError):
+        prov.generate("s", "u")
+    monkeypatch.setattr(httpx, "Client", _mock_post(503))
+    with pytest.raises(LLMServiceUnavailableError):
+        prov.generate("s", "u")
+    monkeypatch.setattr(httpx, "Client", _mock_post(429, {"error": {"message": "Quota exceeded for metric: requests per minute"}}))
+    with pytest.raises(LLMRateLimitError) as exc_minute:
+        prov.generate("s", "u")
+    assert not exc_minute.value.is_daily_quota
+
     monkeypatch.setattr(httpx, "Client", _mock_post(404))
     with pytest.raises(LLMModelNotFoundError):
         prov.generate("s", "u")
@@ -267,3 +281,92 @@ def test_placeholder_models_are_marked_not_configured(tmp_path: Path) -> None:
     assert provider.is_configured is False
     snap = provider.status_snapshot()
     assert all(m["state"] == "unconfigured" and m["status_label"] == "Not configured" for m in snap)
+
+
+def test_status_distinguishes_configured_from_verified():
+    p = _StubGemini("primary", "gemini-test", [LLMResponse(text="OK", model="gemini-test", provider="gemini")])
+    router = RoutedLLMProvider([p])
+    assert router.status_snapshot()[0]["verified"] is False
+    router.startup_check(run_pings=True)
+    assert router.status_snapshot()[0]["verified"] is True
+
+
+def test_recovery_probe_recovers_temporary_failure_without_restart():
+    p = _StubGemini("primary", "main", [
+        LLMServiceUnavailableError("503"), LLMResponse(text="OK", model="main", provider="gemini")
+    ])
+    r = RoutedLLMProvider([p])
+    r.startup_check(run_pings=True)
+    assert r.status_snapshot()[0]["state"] == "failing"
+    assert r.recover() == "main recovered."
+    assert r.status_snapshot()[0]["state"] == "healthy"
+    assert r.status_snapshot()[0]["daily_remaining"] == 98
+    assert p.call_count == 2
+    r.recover(manual=True)
+    assert p.call_count == 2
+
+
+def test_recovery_preserves_healthy_fallback_and_does_not_probe_auth_or_quota_failures():
+    main = _StubGemini("primary", "main", [LLMInvalidKeyError()])
+    fallback = _StubGemini("fallback", "fallback", [LLMResponse(text="OK", model="fallback", provider="gemini_fallback")])
+    r = RoutedLLMProvider([main, fallback])
+    r.startup_check(run_pings=True)
+    r.recover()
+    assert main.call_count == 1 and fallback.call_count == 0
+    p = _StubGemini("primary", "capped", [LLMRateLimitError(is_daily_quota=True)])
+    r2 = RoutedLLMProvider([p])
+    r2.startup_check(run_pings=True)
+    r2.recover(manual=True)
+    assert p.call_count == 1
+
+
+def test_verified_fallback_is_used_first_after_primary_timeout():
+    main = _StubGemini("primary", "main", [LLMTimeoutError("timeout")])
+    fallback = _StubGemini("fallback", "fallback", [LLMResponse(text="OK", model="fallback", provider="gemini_fallback")])
+    r = RoutedLLMProvider([main, fallback])
+    r.startup_check(run_pings=True)
+    assert r.generate("s", "u").model == "fallback"
+    assert main.call_count == 1
+
+
+def test_request_rejection_does_not_pollute_healthy_model_state():
+    p = _StubGemini("primary", "main", [
+        LLMResponse(text="OK", model="main", provider="gemini"), LLMRequestRejectedError()
+    ])
+    r = RoutedLLMProvider([p])
+    r.startup_check(run_pings=True)
+    with pytest.raises(LLMRequestRejectedError):
+        r.generate("s", "u")
+    assert r.status_snapshot()[0]["state"] == "healthy"
+
+
+def test_manual_reconnect_respects_cooldown_and_local_cap():
+    p = _StubGemini("primary", "main", [LLMTimeoutError("timeout")])
+    r = RoutedLLMProvider([p], daily_quota_per_model=2)
+    r.startup_check(run_pings=True)
+    r.recover(manual=True)
+    assert p.call_count == 2
+    r._last_probe_at = time.monotonic() - 120
+    r._states[p.label].cooldown_until = 0
+    r.recover(manual=True)
+    assert p.call_count == 2
+
+
+def test_reconnect_endpoint_and_read_only_status(tmp_settings):
+    from fastapi.testclient import TestClient
+    from app.main import create_app
+
+    p = _StubGemini("primary", "main", [LLMResponse(text="OK", model="main", provider="gemini")])
+    r = RoutedLLMProvider([p])
+    app = create_app(settings=tmp_settings.model_copy(update={"llm_startup_check": False, "llm_auto_recovery": False}), llm_override=r)
+    with TestClient(app) as client:
+        for _ in range(3):
+            assert client.get("/api/v1/providers/status").status_code == 200
+        assert p.call_count == 0
+        response = client.post("/api/v1/providers/reconnect")
+        assert response.status_code == 200
+        assert response.json()["models"][0]["verified"]
+        assert response.json()["models"][0]["state"] == "healthy"
+        assert p.call_count == 1
+        assert client.post("/api/v1/providers/reconnect").status_code == 200
+        assert p.call_count == 1

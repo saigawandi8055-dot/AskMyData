@@ -2,7 +2,7 @@
 
 Usage:
   python eval/run_eval.py --dry              # No API key needed; validates gold SQL, safety gate & harness
-  python eval/run_eval.py --mode both        # Live evaluation using configured GEMINI_API_KEY / GROQ_API_KEY
+  python eval/run_eval.py --mode both        # Live evaluation using configured GEMINI_API_KEY
 """
 
 from __future__ import annotations

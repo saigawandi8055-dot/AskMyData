@@ -33,11 +33,12 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AIStatusIndicator } from "@/components/AIStatusIndicator";
+import { useAIStatus } from "@/hooks/useAIStatus";
 import { RichAnswer } from "@/components/RichAnswer";
 import { api } from "@/lib/api";
 import { formatTabResultToMarkdown } from "@/lib/studyFormat";
 import type {
-  ProvidersStatusResponse,
   QuotaInfo,
   StudyChatMessage,
   StudyChunk,
@@ -73,7 +74,7 @@ export default function StudyCornerPage() {
   const [activeDoc, setActiveDoc] = useState<StudyDocumentSummary | null>(null);
   const [latestDatasetId, setLatestDatasetId] = useState<string | null>(null);
   const [quota, setQuota] = useState<QuotaInfo | null>(null);
-  const [providerStatus, setProviderStatus] = useState<ProvidersStatusResponse | null>(null);
+  const { aiStatus, refresh: refreshAIStatus } = useAIStatus(quota?.remaining);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
@@ -112,35 +113,23 @@ export default function StudyCornerPage() {
   const [editingTerm, setEditingTerm] = useState<string | null>(null);
   const [editDef, setEditDef] = useState("");
 
+  const chatRequestRef = useRef<AbortController | null>(null);
+  const tabRequestRef = useRef(false);
   const docInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const canvasEndRef = useRef<HTMLDivElement>(null);
   const attachMenuRef = useRef<HTMLDivElement>(null);
 
-  const llmConfigured =
-    !providerStatus ||
-    (providerStatus.configured &&
-      providerStatus.models.some((m) => m.state !== "failing"));
-  const activeEngineLabel = useMemo(() => {
-    if (!providerStatus) return "Checking AI engine...";
-    if (!providerStatus.configured) return "Basic mode — no AI key connected";
-    const healthy = providerStatus.models.find((m) => m.state === "healthy");
-    const primary = healthy || providerStatus.models[0];
-    if (!primary || primary.model === "(not set)") return "Basic mode — no AI key connected";
-    if (primary.state === "failing") return `Basic mode — ${primary.model} unavailable`;
-    return `Gemini · ${primary.model}`;
-  }, [providerStatus]);
+  const llmConfigured = aiStatus.state !== "unavailable";
 
   useEffect(() => {
     Promise.all([
       api.listStudyDocs().catch(() => [] as StudyDocumentSummary[]),
       api.quota().catch(() => null),
-      api.providersStatus().catch(() => null),
       api.listDatasets().catch(() => []),
-    ]).then(([docList, q, pStatus, dsList]) => {
+    ]).then(([docList, q, dsList]) => {
       setDocs(docList);
       setQuota(q);
-      setProviderStatus(pStatus);
       if (dsList.length > 0) setLatestDatasetId(dsList[0].id);
     });
   }, []);
@@ -170,6 +159,9 @@ export default function StudyCornerPage() {
   }, [chatMessages, generatingTab, sendingChat, activeTab]);
 
   const loadDocContext = useCallback(async (doc: StudyDocumentSummary) => {
+    chatRequestRef.current?.abort();
+    chatRequestRef.current = null;
+    setSendingChat(false);
     setActiveDoc(doc);
     setActiveTab(null);
     setInspectedCitation(null);
@@ -196,6 +188,9 @@ export default function StudyCornerPage() {
   };
 
   const handleNewSession = () => {
+    chatRequestRef.current?.abort();
+    chatRequestRef.current = null;
+    setSendingChat(false);
     setActiveDoc(null);
     setActiveTab(null);
     setChatMessages([]);
@@ -215,7 +210,8 @@ export default function StudyCornerPage() {
       setActiveTab(tabId);
       setMobileSidebarOpen(false);
       const cacheKey = `${doc.id}:${mode}:${tabId}:${focusOn.trim().toLowerCase()}`;
-      if (!regenerate && tabCache[cacheKey]) return;
+      if (tabRequestRef.current || (!regenerate && tabCache[cacheKey] && !tabCache[cacheKey].basic_mode)) return;
+      tabRequestRef.current = true;
 
       setError(null);
       setGeneratingTab(true);
@@ -236,10 +232,12 @@ export default function StudyCornerPage() {
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not generate this study view.");
       } finally {
+        tabRequestRef.current = false;
         setGeneratingTab(false);
+        void refreshAIStatus();
       }
     },
-    [focusOn, mode, tabCache]
+    [focusOn, mode, tabCache, refreshAIStatus]
   );
 
   const handleUploadFile = async (file: File) => {
@@ -254,7 +252,10 @@ export default function StudyCornerPage() {
     try {
       const doc = await api.uploadStudyDoc(file);
       setDocs((prev) => [doc, ...prev.filter((d) => d.id !== doc.id)]);
-      setActiveDoc(doc);
+      chatRequestRef.current?.abort();
+    chatRequestRef.current = null;
+    setSendingChat(false);
+    setActiveDoc(doc);
       setChatMessages([]);
       setGlossary([]);
       setInspectedCitation(null);
@@ -280,7 +281,10 @@ export default function StudyCornerPage() {
     try {
       const doc = await api.uploadStudyDoc(null, pastedText, pasteTitle || "Pasted Notes");
       setDocs((prev) => [doc, ...prev]);
-      setActiveDoc(doc);
+      chatRequestRef.current?.abort();
+    chatRequestRef.current = null;
+    setSendingChat(false);
+    setActiveDoc(doc);
       setChatMessages([]);
       setGlossary([]);
       setInspectedCitation(null);
@@ -297,10 +301,12 @@ export default function StudyCornerPage() {
 
   const handleSendChat = async (
     overrideMessage?: string,
-    opts?: { regenerate?: boolean; replaceAssistantIndex?: number }
+    opts?: { regenerate?: boolean; replaceAssistantIndex?: number; historyEnd?: number }
   ) => {
     const text = (overrideMessage !== undefined ? overrideMessage : composerText).trim();
-    if ((!text && !attachedImage) || sendingChat) return;
+    if ((!text && !attachedImage) || chatRequestRef.current) return;
+    const controller = new AbortController();
+    chatRequestRef.current = controller;
 
     const isRegen = Boolean(opts?.regenerate);
     const imageToSend = isRegen ? null : attachedImage;
@@ -316,7 +322,7 @@ export default function StudyCornerPage() {
     const historySlice =
       isRegen && opts?.replaceAssistantIndex !== undefined
         ? chatMessages.slice(0, Math.max(0, opts.replaceAssistantIndex - 1))
-        : chatMessages;
+        : opts?.historyEnd !== undefined ? chatMessages.slice(0, opts.historyEnd) : chatMessages;
     const prevHistory = historySlice.slice(-8).map((m) => ({ role: m.role, content: m.content }));
 
     if (!isRegen) {
@@ -341,6 +347,7 @@ export default function StudyCornerPage() {
             history: prevHistory,
             image: imageToSend,
             regenerate: isRegen,
+            signal: controller.signal,
           })
         : await api.chatStudyStandalone({
             message: text,
@@ -348,8 +355,10 @@ export default function StudyCornerPage() {
             history: prevHistory,
             image: imageToSend,
             regenerate: isRegen,
+            signal: controller.signal,
           });
 
+      if (controller.signal.aborted) return;
       const assistantMsg: StudyChatMessage = {
         id: res.id || `tmp-a-${Date.now()}`,
         role: "assistant",
@@ -376,9 +385,13 @@ export default function StudyCornerPage() {
         }));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send message.");
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Could not send message.");
     } finally {
-      setSendingChat(false);
+      if (chatRequestRef.current === controller) {
+        chatRequestRef.current = null;
+        setSendingChat(false);
+      }
+      void refreshAIStatus();
     }
   };
 
@@ -400,9 +413,7 @@ export default function StudyCornerPage() {
       const refLow = refText.trim().toLowerCase();
       return activeDoc.chunks.some(
         (c) =>
-          c.ref.trim().toLowerCase() === refLow ||
-          c.ref.toLowerCase().includes(refLow) ||
-          refLow.includes(c.ref.toLowerCase())
+          c.ref.trim().toLowerCase() === refLow
       );
     },
     [activeDoc]
@@ -414,9 +425,6 @@ export default function StudyCornerPage() {
       const refLow = refText.trim().toLowerCase();
       const matched =
         activeDoc.chunks.find((c) => c.ref.trim().toLowerCase() === refLow) ||
-        activeDoc.chunks.find(
-          (c) => c.ref.toLowerCase().includes(refLow) || refLow.includes(c.ref.toLowerCase())
-        ) ||
         null;
       setInspectedCitation({
         citation: {
@@ -654,18 +662,10 @@ export default function StudyCornerPage() {
 
       {/* Subtle Bottom Engine Status */}
       <div className="border-t border-borderSoft px-4 py-3 text-[11px] text-textMuted space-y-1">
-        <div className="flex items-center gap-2">
-          <span
-            className={`h-2 w-2 rounded-full shrink-0 ${
-              !providerStatus
-                ? "bg-textMuted"
-                : providerStatus.configured
-                ? "bg-success"
-                : "bg-goldAccent"
-            }`}
-          />
-          <span className="truncate font-medium text-ink" title={activeEngineLabel}>
-            {activeEngineLabel}
+        <div className="flex items-center gap-2 min-w-0">
+          <span aria-hidden="true" className={`h-2 w-2 rounded-full shrink-0 ${aiStatus.state === "available" ? "bg-success" : aiStatus.state === "unavailable" ? "bg-rose-500" : "bg-textMuted"}`} />
+          <span className="truncate font-medium text-ink" title={aiStatus.detail}>
+            {aiStatus.label}
           </span>
         </div>
         {quota && (
@@ -754,7 +754,7 @@ export default function StudyCornerPage() {
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-royal-gradient text-white shrink-0">
                 <BookOpen className="h-3.5 w-3.5 text-goldAccent" />
               </div>
-              <span className="font-bold text-sm text-ink truncate">
+              <span className="min-w-0 font-bold text-sm text-ink truncate" title={activeDoc?.filename || "Study Corner"}>
                 {activeDoc ? activeDoc.filename : "Study Corner"}
               </span>
               {activeDoc && (
@@ -765,7 +765,8 @@ export default function StudyCornerPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
+            <AIStatusIndicator status={aiStatus} />
             <div className="hidden sm:inline-flex rounded-full border border-borderSoft bg-surfaceMuted/60 p-0.5 text-xs font-semibold">
               <button
                 type="button"
@@ -807,12 +808,10 @@ export default function StudyCornerPage() {
           </div>
         </header>
 
-        {/* Subtle Basic Mode Banner when Gemini is not connected */}
-        {providerStatus && !llmConfigured && (
-          <div className="border-b border-goldAccent/40 bg-goldAccent/10 px-4 py-2 text-center text-xs text-ink print:hidden">
-            <span className="font-semibold">Basic mode:</span> Gemini AI isn&rsquo;t connected, so
-            Study Corner shows cleaned local excerpts. Image reading and full AI tutoring require a
-            connected <code className="font-mono">GEMINI_API_KEY</code>.
+        {/* Availability describes new requests, not the origin of a saved answer. */}
+        {aiStatus.state === "unavailable" && (
+          <div role="status" className="border-b border-goldAccent/40 bg-goldAccent/10 px-4 py-2 text-center text-xs leading-relaxed text-ink print:hidden [overflow-wrap:anywhere]">
+            <span className="font-semibold">AI currently unavailable.</span> New requests may use local excerpts. Previously generated answers remain available.
           </div>
         )}
 
@@ -984,7 +983,7 @@ export default function StudyCornerPage() {
                       <div className="flex items-center gap-2 text-xs">
                         <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 font-semibold text-success">
                           <CheckCircle2 className="h-3 w-3" />
-                          {currentTabResult.verified_citations} verified
+                          {currentTabResult.verified_citations} source quotes matched
                         </span>
                         {currentTabResult.basic_mode && (
                           <span className="rounded-full bg-goldAccent/20 px-2.5 py-0.5 font-semibold text-ink">
@@ -1085,12 +1084,22 @@ export default function StudyCornerPage() {
                                   className="inline-flex items-center gap-1 rounded-full border border-indigoBrand/30 bg-indigoBrand/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigoBrand hover:bg-indigoBrand hover:text-white transition"
                                 >
                                   <FileText className="h-3 w-3" />
-                                  {c.ref}
+                                  {c.ref}{c.verified === false ? " · reference only" : ""}
                                 </button>
                               ))}
                             </div>
                           )}
 
+                          {/* Answer follow-ups use the selected turn's history. */}
+                          {!msg.basic_mode && (
+                            <div className="flex flex-wrap gap-2 print:hidden">
+                              {["Make simpler", "Make shorter", "Explain in detail", "Give an example", "Convert to exam format", "Explain step by step"].map((action) => (
+                                <button key={action} type="button" disabled={sendingChat}
+                                  className="rounded-full border border-indigoBrand/25 px-3 py-1.5 text-xs font-medium text-indigoBrand hover:bg-indigoBrand/10 disabled:opacity-50"
+                                  onClick={() => handleSendChat(action + " for the previous answer.", { historyEnd: idx + 1 })}>{action}</button>
+                              ))}
+                            </div>
+                          )}
                           {/* Slim Action Row under AI Chat Answer */}
                           <div className="flex flex-wrap items-center gap-2 text-xs text-textMuted print:hidden">
                             <button
@@ -1182,11 +1191,11 @@ export default function StudyCornerPage() {
                       </p>
                       {!llmConfigured ? (
                         <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                          Reading images requires a connected Gemini API key.
+                          Image analysis needs a working AI model. You can try again when the status recovers.
                         </p>
                       ) : (
                         <p className="text-[11px] text-textMuted">
-                          Ready for Gemini Vision analysis
+                          Image attached for AI analysis
                         </p>
                       )}
                     </div>
@@ -1319,15 +1328,15 @@ export default function StudyCornerPage() {
                     className="max-h-36 flex-1 resize-none bg-transparent py-2 px-1 text-sm text-ink placeholder:text-textMuted focus:outline-none"
                   />
 
-                  {/* Send Button */}
-                  <button
+                  {/* Send or cancel the pending request */}
+                  {sendingChat ? <button type="button" onClick={() => { chatRequestRef.current?.abort(); }} className="rounded-xl border border-indigoBrand/30 px-3 py-2 text-xs font-semibold text-indigoBrand">Stop</button> : <button
                     type="submit"
                     disabled={sendingChat || (!composerText.trim() && !attachedImage)}
                     aria-label="Send message"
                     className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-royal-gradient text-white shadow-sm hover:opacity-95 disabled:opacity-40 transition"
                   >
                     <Send className="h-4 w-4" />
-                  </button>
+                  </button>}
                 </form>
               </div>
             </div>
@@ -1402,7 +1411,7 @@ export default function StudyCornerPage() {
                     <div className="space-y-2">
                       <p className="text-xs text-textMuted leading-relaxed">
                         Click any inline citation chip or choose a section below to inspect the
-                        verified source text:
+                        original source text:
                       </p>
                       {activeDoc.chunks.map((ch) => (
                         <button

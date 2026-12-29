@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from typing import Any
 
 from app.db.app_db import AppDatabase, utcnow_iso
@@ -16,8 +15,8 @@ def build_cache_key(
     glossary_hash: str,
     question: str,
 ) -> str:
-    norm_q = re.sub(r"\s+", " ", question.strip().lower())
-    raw = f"{dataset_id}|{schema_hash}|{glossary_hash}|{norm_q}"
+    norm_q = question.strip()
+    raw = f"v2|{dataset_id}|{schema_hash}|{glossary_hash}|{norm_q}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

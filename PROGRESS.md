@@ -7,3 +7,9 @@
 | Phase 3: PDF Support (Data Assistant) | DONE | `pdfplumber` table extraction, preview/confirm UI, cross-page merge, scanned/no-table/password-protected detection | `test_pdf_tables.py` (3 passed) | Complete |
 | Phase 4: Study Corner (`/study`) | DONE | PDF/PPTX/DOCX/TXT/MD extraction, scanned/encrypted/truncation handling, Study & Work modes, on-demand generation + caching, map-reduce batching, deterministic citation verification, extracted section browser for no-key mode, Markdown export | `test_study_corner.py` (6 passed), `next build`, `vitest` | Complete |
 | Phase 5: Security, Cleanup & Docs | DONE | Verified `.gitignore` covers `.env`, `venv`, `.venv`, `node_modules`, `*.db`, `.coverage`, `.pytest_cache`, `.ruff_cache`; 0 leaked keys; removed leftover OpenRouter refs; updated `README.md`, `PROGRESS.md`, `docs/AUDIT.md` | 71 backend tests, `ruff`, `tsc`, `next lint`, `vitest`, `next build` | Complete |
+
+## Tutor quality and reliability upgrade
+See docs/AUDIT.md for the audited baseline, checked regression tests, real HTTP uploads and remaining live model checks. The root .env is canonical; old backend/.env remains a fallback when root has no file. Use scripts/check_gemini.py --list-models and scripts/check_gemini.py before testing live AI. No live Gemini quality numbers are claimed.
+
+## Workspace usability upgrade
+Implemented the workspace redesign and first functional-polish pass described in docs/AUDIT.md. The prior tutor implementation and Gemini settings were preserved. Backend schema changes are additive migrations only. Apply the upgrade patch to the existing tutor-quality-reliability code, run backend tests and the frontend build, then restart both servers. Next: test real Gemini follow-ups with the student's own valid key, then consider saved analysis reports and expanded Study Corner tools.

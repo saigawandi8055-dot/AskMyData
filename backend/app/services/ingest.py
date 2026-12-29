@@ -389,7 +389,14 @@ def generate_example_questions(tables: list[TableProfile]) -> list[str]:
         ]
 
     for tbl in tables[:2]:
-        num_cols = [c.name for c in tbl.columns if c.type == "numeric" and not c.name.endswith("_id")]
+        num_cols = [
+            c.name for c in tbl.columns
+            if c.type == "numeric"
+            and c.distinct_count > 2
+            and not set(c.name.lower().split("_")).intersection(
+                {"id", "code", "year", "month", "period", "date", "zip", "postcode", "quarter", "day", "index", "serial"}
+            )
+        ]
         text_cols = [c.name for c in tbl.columns if c.type == "text" and 1 < c.distinct_count <= 20]
         date_cols = [c.name for c in tbl.columns if c.type == "date"]
         examples.append(f"How many rows are in {tbl.name}?")

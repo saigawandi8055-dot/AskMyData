@@ -109,6 +109,8 @@ export interface QueryResponse {
   answered_without_ai?: boolean;
   demo_answer?: boolean;
   queue_wait_seconds?: number;
+  history_feedback?: "correct" | "wrong" | null;
+  client_elapsed_ms?: number;
   message: string | null;
   error_code: string | null;
   remaining_quota: number | null;
@@ -180,6 +182,8 @@ export interface ProviderModelStatus {
   model: string;
   state: "healthy" | "cooling_down" | "failing" | "unconfigured";
   status_label?: string;
+  verified?: boolean;
+  checking?: boolean;
   last_reason: string | null;
   message?: string | null;
   cooldown_seconds_remaining: number;
@@ -249,6 +253,7 @@ export interface StudySourceCitation {
 }
 
 export interface StudyTabResult {
+  notice?: string;
   mode: "study" | "work";
   tab: string;
   focus_on: string;
@@ -349,3 +354,5 @@ export interface WrongFeedbackItem {
   note: string;
   created_at: string;
 }
+
+export interface TablePreview { columns: string[]; rows: Record<string, unknown>[]; total_rows: number; }

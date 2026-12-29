@@ -3,7 +3,7 @@ import type { StudySourceCitation, StudyTabResult } from "./types";
 function formatSourceTags(sources: StudySourceCitation[] | undefined): string {
   if (!sources || sources.length === 0) return "";
   const verified = sources.filter((s) => s.verified !== false);
-  const list = verified.length > 0 ? verified : sources;
+  const list = verified;
   const seen = new Set<string>();
   const tags: string[] = [];
   for (const s of list) {
@@ -18,7 +18,7 @@ function formatSourceTags(sources: StudySourceCitation[] | undefined): string {
 
 export function formatTabResultToMarkdown(result: StudyTabResult): string {
   const { tab, data } = result;
-  const lines: string[] = [];
+  const lines: string[] = result.notice ? [`> ${result.notice}`, ""] : [];
 
   if (tab === "summary" || tab === "executive_summary") {
     if (data.overview) {
@@ -102,7 +102,7 @@ export function formatTabResultToMarkdown(result: StudyTabResult): string {
         const tags = formatSourceTags(item.sources);
         lines.push(`### Q${idx + 1}. ${item.question || ""}${tags ? ` ${tags}` : ""}`);
         if (item.model_answer) {
-          lines.push("", `**Model Answer:**`, "", item.model_answer.trim());
+          lines.push("", result.basic_mode ? "**Answer status:**" : "**Model Answer:**", "", item.model_answer.trim());
         }
         lines.push("");
       });
