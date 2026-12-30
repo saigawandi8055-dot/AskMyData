@@ -1,55 +1,84 @@
-# AskMyData Architecture
+# System architecture
 
-## System Overview
+[← Project overview](../README.md) · [Open AskMyData](https://askmydata-app.vercel.app/)
 
-```mermaid
-flowchart LR
-  User["Browser (Next.js + Tailwind + Recharts)"]
-  API["FastAPI Backend (/api/v1)"]
-  MetaDB["App Metadata SQLite\n(users, datasets, glossary,\nhistory, verified_queries, cache, metrics)"]
-  SessionDB["Per-Dataset SQLite\n(isolated file, mode=ro)"]
-  LLM["LLMProvider Interface\n(Gemini / Groq)"]
-
-  User -->|"HTTPS + Signed Cookie"| API
-  API --> MetaDB
-  API -->|"Read-only + Authorizer + 5s Timeout"| SessionDB
-  API -->|"Structured JSON"| LLM
-```
-
-## 9-Step Query Pipeline
+## System architecture
 
 ```mermaid
 flowchart TD
-  Q["User Question"] --> INJ["Pre-LLM Injection Filter"]
-  INJ -->|Blocked| BLK["Safety Block Response"]
-  INJ -->|Clean| CACHE{"Cache Hit?\n(schema + glossary + question)"}
-  CACHE -->|Yes| OUT["Result Card + History"]
-  CACHE -->|No| AMB["Ambiguity Check\n(Glossary lookup + LLM JSON)"]
-  AMB -->|Unresolved vague term| CLAR["Clarification Card\n(2-4 schema-grounded options)"]
-  CLAR -->|"User picks option"| SAVE["Save to Dataset Glossary"]
-  SAVE --> FEW["Retrieve Top-3 Verified Queries (TF-IDF)"]
-  AMB -->|Unambiguous| FEW
-  FEW --> GEN["LLM SQL Generation\n(strict Pydantic JSON)"]
-  GEN -->|Unanswerable| UNA["Unanswerable Response"]
-  GEN --> GATE["Safety Gate + Identifier Validation\n(sqlglot AST + schema check)"]
-  GATE -->|Security Violation| BLK
-  GATE -->|Valid| EXEC["Execute SQLite (mode=ro, authorizer,\nrow cap, 5s timeout)"]
-  EXEC -->|Error & retries < 2| REPAIR["LLM Self-Repair"]
-  REPAIR --> GATE
-  EXEC -->|Success| CHART["Deterministic Chart Selection\n+ Sanity Warnings + Confidence Badge"]
-  CHART --> OUT
+    U["Browser: Next.js / React"] --> API["FastAPI REST API"]
+    API --> OWN["Session, ownership and request budgets"]
+    OWN --> DATA["Data Assistant"]
+    OWN --> STUDY["Study Corner"]
+    OWN --> PRACTICE["Practice Centre"]
+    DATA --> ING["Spreadsheet and PDF table ingestion"]
+    ING --> DB[("Per-dataset SQLite")]
+    DATA --> ASK["Cache / deterministic queries / clarification glossary"]
+    ASK --> SQL["Schema-aware SQL generation"]
+    SQL --> GATE["AST + schema validation + read-only execution"]
+    GATE --> DB
+    GATE --> RESULT["Tables, charts and query evidence"]
+    STUDY --> EXTRACT["Document text extraction"]
+    EXTRACT --> RET["Local BM25 passage retrieval"]
+    PRACTICE --> RET
+    RET --> TUTOR["Structured study tools / chat / MCQs"]
+    SQL --> ROUTER["Shared Gemini router and budgets"]
+    TUTOR --> ROUTER
+    ROUTER --> GEM["Primary / optional fallback Gemini models"]
+    OWN --> META[("SQLite metadata: users, glossary, history, documents, cache")]
+    TUTOR --> UI["Answers, citations and practice questions"]
+    UI --> LOCAL["Local scoring and sessionStorage progress"]
 ```
 
-## Multi-Table Ingestion Flow
+### Trustworthy SQL execution
 
 ```mermaid
 flowchart LR
-  Files["CSV / Multi-CSV / Multi-Sheet XLSX"] --> Sniff["Validate Type, Size & Magic Bytes"]
-  Sniff --> Clean["snake_case, Dedupe, Type Inference, Date Parsing"]
-  Clean --> Write["Isolated SQLite File"]
-  Write --> Rel["PK/FK Auto-Detection\n(name + value overlap)"]
-  Rel --> Prof["Schema Profile + Data Quality Summary"]
+    Q["Question"] --> A["Clarify ambiguous terms"]
+    A --> S["Ground SQL in schema and glossary"]
+    S --> V{"Safety checks pass?"}
+    V -->|No| R["Reject / explain"]
+    V -->|Yes| E["Read-only SQLite"]
+    E --> T["Actual result rows"]
+    T --> C["Deterministic charts and evidence"]
 ```
 
-## Study Tutor retrieval and response
-Document extraction stores raw source chunks with stable page/slide/section references. Local BM25 ranks overlapping passages against the question and relevant recent conversation. A bounded context goes to the Gemini model chain for Markdown chat; structured study tabs use validated JSON. The shared model-operation time budget prevents serial retries from multiplying waits. A full source quote match verifies quote existence only, not truth of the explanation. Offline mode exposes relevant source excerpts and existing question-bank questions without inventing answers. Successful AI analyses are versioned in the cache; Basic mode is not cached server-side in a way that blocks regeneration. Client stop aborts the fetch; the provider may still complete its call.
+The model is not the database executor. The backend validates generated queries against a parsed SQL AST and actual schema, then executes against a read-only connection. The result is returned to the UI for deterministic formatting with an explanation. Query safety and result correctness are separate concerns.
+
+### Design decisions
+
+- **SQLite instead of managed databases:** isolated dataset files, simple local development and zero database service cost; at the expense of horizontal scaling and cloud durability.
+- **Clarification glossary instead of silent guesses:** repeatable meanings and visible user control.
+- **BM25 instead of hosted embeddings:** local retrieval with no embedding charges; keyword retrieval can miss some paraphrases.
+- **Structured responses and validation:** Pydantic bounds output shapes, with deterministic source checks and bounded repair.
+- **Provider interface and router:** separates model calls from the rest of the system and allows deterministic mocked tests. The currently implemented/configured cloud provider is Gemini only; Groq/Ollama/OpenAI are not shipped alternatives.
+- **Client-side practice scoring:** inexpensive instant feedback and no extra infrastructure; deliberately limited to the browser's current session.
+
+See the [technical decision log](decisions.md) and [API reference](API.md).
+
+## Technology stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | Next.js 15 App Router, React 19, TypeScript, Tailwind CSS |
+| Visualizations | Recharts, Lucide icons, KaTeX, Mermaid, Markdown rendering |
+| API | Python 3.12, FastAPI, Uvicorn, Pydantic v2 |
+| Data processing | pandas, openpyxl, SQLite, sqlglot |
+| Documents | pdfplumber, python-pptx, python-docx |
+| AI | Gemini REST API through a provider interface, local BM25 retrieval, structured generation |
+| Exports | CSV, HTML, ReportLab-generated PDF, Markdown |
+| Testing | pytest, pytest-cov, Ruff, mypy; Vitest, React Testing Library, TypeScript/lint |
+| Infrastructure | Git, GitHub Actions, Docker, Render, Vercel |
+
+## Production topology
+
+```mermaid
+flowchart LR
+    B["Browser"] --> V["Vercel: Next.js"]
+    V -->|"Same-origin API rewrite"| R["Render: bundled web service"]
+    R --> F["FastAPI"]
+    F --> DB[("SQLite files")]
+    F --> G["Gemini API"]
+```
+
+Production uses `deploy-askmydata`. The Render Docker service runs FastAPI and the bundled frontend. Vercel is the public frontend. See [deployment and operations](DEPLOYMENT.md).

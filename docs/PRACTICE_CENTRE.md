@@ -1,9 +1,8 @@
-# Practice Centre update (v1.2)
+# Practice Centre
 
-This is an additive feature. Existing Study Corner generation/chat prompts, model
-configuration, data assistant, authentication, document storage, and deployments
-are unchanged. The only edits to existing source files register a new API router
-and add a Study Corner navigation link.
+[← Project overview](../README.md) · [Open Practice Centre](https://askmydata-app.vercel.app/study/practice)
+
+Practice Centre is an independent active-learning workflow integrated with Study Corner. It reuses existing document ownership, retrieval, provider routing and quotas. The practice feature is available in the hosted application.
 
 ## Use
 
@@ -49,6 +48,4 @@ migration, cloud storage, paid feature, or API key is required.
 From backend: python -m pytest -q; python -m ruff check .; python -m mypy app.
 From frontend: npm test; npm run typecheck; npm run build.
 
-Live model quality still needs testing using the configured Gemini models and
-representative source material. Keep this feature on a separate Git branch
-until local verification is complete. Do not merge merely because the build passes.
+Use the [evaluation guide](EVALUATION.md) and [GitHub Actions](https://github.com/saigawandi8055-dot/AskMyData/actions) for the current automated checks. Live model quality should be evaluated on representative study material; automated checks do not guarantee every answer is accurate.
