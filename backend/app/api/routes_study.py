@@ -33,7 +33,7 @@ from app.services.study_extract import (
     split_plain_text_into_chunks,
     validate_study_image,
 )
-from app.services.study_pipeline import StudyMode, StudyPipeline, StudyTab
+from app.services.study_pipeline import StudyMode, StudyPipeline, StudyTab, revision_request
 
 router = APIRouter(prefix="/study", tags=["study"])
 
@@ -67,7 +67,8 @@ def _build_study_chat_cache_key(
     norm_msg = re.sub(r"\s+", " ", message.strip().lower())
     norm_focus = re.sub(r"\s+", " ", focus_on.strip().lower())
     hist_tail = json.dumps(history[-4:], sort_keys=True)
-    raw = f"tutor-v2|{doc_id}|{norm_focus}|{norm_msg}|{hist_tail}"
+    version = "revision-v3" if revision_request(message) else "tutor-v2"
+    raw = f"{version}|{doc_id}|{norm_focus}|{norm_msg}|{hist_tail}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -218,6 +219,8 @@ def generate_study_tab(
     cache_dict: dict[str, Any] = json.loads(row[col_name] or "{}")
     cache_key = f"{body.tab}::{body.focus_on.strip().lower()}::tutor-v2"
 
+    if body.tab == "revision_questions":
+        cache_key = cache_key.removesuffix("tutor-v2") + "revision-v3"
     if not body.regenerate and cache_key in cache_dict:
         cached = dict(cache_dict[cache_key])
         if not (cached.get("basic_mode") and container.llm.is_configured):
@@ -276,7 +279,7 @@ def generate_study_tab(
                 )
 
     result["cached"] = False
-    if not result.get("basic_mode"):
+    if not result.get("basic_mode") and (body.tab != "revision_questions" or result["data"].get("items")):
         cache_dict[cache_key] = result
         container.db.execute(
             f"UPDATE study_documents SET {col_name} = ? WHERE id = ?",  # noqa: S608

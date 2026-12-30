@@ -87,6 +87,9 @@ export function formatTabResultToMarkdown(result: StudyTabResult): string {
       lines.push(`> ${data.overview.trim()}`, "");
     }
     const items = data.items || [];
+    if (!items.length && !result.basic_mode) {
+      return data.overview || "No verified questions yet. Choose a chapter under Focus on and select Regenerate.";
+    }
     const tiers: ("2-mark" | "5-mark" | "10-mark")[] = ["2-mark", "5-mark", "10-mark"];
     const tierLabels: Record<string, string> = {
       "2-mark": "2-Mark Questions (Short Recall & Definitions)",

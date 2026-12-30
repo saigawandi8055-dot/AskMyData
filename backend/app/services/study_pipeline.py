@@ -630,12 +630,41 @@ def _basic_chat_result(
     }
 
 
+def revision_request(message: str) -> bool:
+    """Recognize broad requests without overriding specific topics or follow-ups."""
+    words = re.findall(r"[a-z0-9]+", message.lower())
+    return bool(set(words) & {"questions", "ques", "qns", "qs"}) and set(words).issubset(
+        "give provide show list prepare generate create make me please pls all the most important imp key "
+        "exam exams revision expected possible questions ques qns qs from in for my this these notes slides "
+        "pdf document file unit chapter with and answers answer model".split()
+    )
+
+
+def revision_sources(chunks: list[StudyChunk]) -> list[StudyChunk]:
+    # Avoid squeezing 80 slide headers into a budget intended for teaching material.
+    recurring = detect_repeating_lines(chunks)
+    usable: list[StudyChunk] = []
+    for c in chunks:
+        lines = [line.strip() for line in c.text.splitlines()
+                 if line.strip() and _norm_ws(line) not in recurring and not _SLIDE_COUNTER_RE.match(line.strip())]
+        text = "\n".join(lines)
+        if len(text.split()) >= 5:
+            usable.append(StudyChunk(c.ref, c.page_number, c.title[:75], text))
+    pool = usable or chunks
+    if len(pool) > 14:
+        # Choose a substantial passage from each consecutive part of the document.
+        pool = [max(pool[i*len(pool)//14:(i+1)*len(pool)//14], key=lambda c: len(c.text))
+                for i in range(14)]
+    return coverage_passages(pool, budget=9000)
+
+
 class StudyPipeline:
     def __init__(self, llm: LLMProvider, quota: QuotaService) -> None:
         self.llm = llm
         self.quota = quota
 
-    def _call_json(self, session_id: str, user_prompt: str, schema_cls: type[BaseModel]) -> tuple[BaseModel, int]:
+    def _call_json(self, session_id: str, user_prompt: str, schema_cls: type[BaseModel],
+                   revision_chunks: list[StudyChunk] | None = None) -> tuple[BaseModel, int]:
         calls = 0
         last_err: Exception | None = None
         for attempt in range(2):
@@ -650,6 +679,20 @@ class StudyPipeline:
             self.quota.consume(session_id, 1)
             try:
                 raw = _extract_json_object(resp.text)
+                if revision_chunks is not None:
+                    valid: list[RevisionQuestionItem] = []
+                    if not isinstance(raw.get("items"), list):
+                        raise ValueError("Expected a question list")
+                    for entry in raw["items"][:24]:
+                        try:
+                            valid.append(RevisionQuestionItem.model_validate(entry))
+                        except ValidationError:
+                            continue
+                    payload = RevisionQuestionsPayload(items=valid)
+                    checked, _, _ = verify_and_filter_payload("revision_questions", payload, revision_chunks)
+                    if not checked["items"]:
+                        raise ValueError("No supported revision questions")
+                    return payload, calls
                 return schema_cls.model_validate(raw), calls
             except (json.JSONDecodeError, ValueError, ValidationError) as exc:
                 last_err = exc
@@ -702,7 +745,7 @@ class StudyPipeline:
         total_calls = 0
 
         try:
-            selected = coverage_passages(filtered)
+            selected = revision_sources(filtered) if tab == "revision_questions" else coverage_passages(filtered)
             chunk_text = "\n\n".join(f"[{c.ref}] ({c.title})\n{c.text}" for c in selected)
             sampled = sum(len(c.text) for c in selected) < total_chars
             progress_log.append(f"Selected evidence from {len(selected)} of {len(filtered)} sections.")
@@ -714,13 +757,29 @@ class StudyPipeline:
                 f"Evidence is {'sampled, not complete' if sampled else 'complete for selected sections'}.\n"
                 f"<DOCUMENT_CHUNKS>\n{chunk_text}\n</DOCUMENT_CHUNKS>"
             )
-            parsed, c = self._call_json(session_id, prompt, schema_cls)
+            if tab == "revision_questions":
+                prompt += (
+                    "\nStart with the most useful exam questions. Aim for 3 short, 2 medium and 1 long "
+                    "with complete answers if supported. Return items, never just a study plan or topic list. "
+                    "For each item copy one exact contiguous 8-20 word snippet from a single source, "
+                    "including its punctuation. Copy the reference without brackets. No invented quotes."
+                )
+            parsed, c = self._call_json(session_id, prompt, schema_cls,
+                                        filtered if tab == "revision_questions" else None)
             total_calls += c
         except (LLMError, ValueError, DailyQuotaExceeded) as exc:
             logger.warning(
                 "Study Corner AI unavailable; using local basic mode",
                 extra={"extra_fields": {"reason": getattr(exc, "reason_code", "MODEL_RESPONSE_INVALID")}},
             )
+            if tab == "revision_questions" and isinstance(exc, ValueError):
+                fallback = _basic_tab_result(chunks=filtered, mode=mode, tab=tab, focus_on=focus_on)
+                fallback["notice"] = ("I could not verify generated answers against the notes. "
+                                      "Showing only questions found in the source." if fallback["data"]["items"]
+                                      else "No questions passed the source checks. Choose a chapter under Focus on and select Regenerate.")
+                fallback["llm_calls"] = 2
+                fallback["progress_log"] = progress_log + ["Two responses failed validation."]
+                return fallback
             return _basic_tab_result(
                 chunks=filtered,
                 mode=mode,
@@ -729,7 +788,7 @@ class StudyPipeline:
                 fallback_message="Gemini AI isn't available right now; showing local source excerpts instead.",
             )
 
-        verified_data, verified_count, flagged_count = verify_and_filter_payload(tab, parsed, selected)
+        verified_data, verified_count, flagged_count = verify_and_filter_payload(tab, parsed, filtered if tab == "revision_questions" else selected)
 
         return {
             "mode": mode,
@@ -808,6 +867,25 @@ class StudyPipeline:
                 fallback_message="Your daily AI limit has been reached; showing local matching excerpts instead.",
             )
 
+        if filtered and not images and revision_request(clean_msg):
+            result = self.generate_tab(session_id=session_id, chunks=chunks, mode="study",
+                                       tab="revision_questions", focus_on=focus_on)
+            lines: list[str] = []
+            refs: list[dict[str, Any]] = []
+            for marks in ("2-mark", "5-mark", "10-mark"):
+                group = [item for item in result["data"]["items"] if item["marks"] == marks]
+                if group:
+                    lines.append(f"## {marks} questions")
+                for n, item in enumerate(group, 1):
+                    source = next(src for src in item["sources"] if src["verified"])
+                    refs.append(source)
+                    lines.append(f"**Q{n}. {item['question']}** [{source['ref']}]")
+                    lines.append(item["model_answer"])
+            if result.get("notice"):
+                lines.append(result["notice"])
+            return {"answer": "\n\n".join(lines), "citations": refs,
+                    "basic_mode": bool(result.get("basic_mode")), "image_requires_gemini": False,
+                    "llm_calls": result["llm_calls"], "focus_on": focus_on}
         retrieval_query = contextual_query(clean_msg, history)
         selected = _select_relevant_chunks(filtered, retrieval_query, max_chars=10500) if filtered else []
         chunks_block = (
