@@ -601,6 +601,13 @@ export default function StudyCornerPage() {
                 </button>
               );
             })}
+            {mode === "study" && (
+              <Link href={activeDoc ? `/study/practice?document=${encodeURIComponent(activeDoc.id)}` : "/study/practice"}
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slateBlue transition hover:bg-surfaceMuted hover:text-ink">
+                <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+                <span>Practice Centre</span>
+              </Link>
+            )}
           </div>
         </div>
 
@@ -981,10 +988,10 @@ export default function StudyCornerPage() {
                         )}
                       </div>
                       <div className="flex items-center gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 font-semibold text-success">
+                        {currentTabResult.verified_citations > 0 ? <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 font-semibold text-success">
                           <CheckCircle2 className="h-3 w-3" />
                           {currentTabResult.verified_citations} source quotes matched
-                        </span>
+                        </span> : <span className="text-slateBlue">No verified quotes</span>}
                         {currentTabResult.basic_mode && (
                           <span className="rounded-full bg-goldAccent/20 px-2.5 py-0.5 font-semibold text-ink">
                             Basic mode

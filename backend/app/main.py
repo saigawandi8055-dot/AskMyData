@@ -18,6 +18,7 @@ from app.api import (
     routes_auth,
     routes_datasets,
     routes_glossary,
+    routes_practice,
     routes_query,
     routes_study,
     routes_system,
@@ -206,6 +207,7 @@ def create_app(
     app.include_router(routes_glossary.router, prefix=prefix)
     app.include_router(routes_query.router, prefix=prefix)
     app.include_router(routes_study.router, prefix=prefix)
+    app.include_router(routes_practice.router, prefix=prefix)
 
     @app.get("/")
     def root() -> dict[str, str]:
